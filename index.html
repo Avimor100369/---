@@ -3259,8 +3259,10 @@ function mSheet(title, sub, head, data, widths, o) {
 }
 
 /* ===================== טבלת עבודות חודשית (שורה לכל דיווח) ===================== */
-var WT_HEAD = ['תאריך דיווח', 'שם טכנאי', 'סוג עבודה', 'שם פרויקט/מפה', 'מיקום קלוז׳ר/ארונית', 'קלוז׳ר קטן', 'קלוז׳ר בינוני', 'קלוז׳ר גדול', 'פתיחה סגירה', 'היתוך סיבים', 'ארונית פנימית', 'ארונית חיצונית', 'הפעלה', 'התקנת פנל 12 סיב', 'הערות'];
-var WT_Q = [5, 6, 7, 8, 9, 10, 11, 12, 13];   // עמודות כמות
+var WT_HEAD = ['תאריך דיווח', 'שם טכנאי', 'חברה', 'סוג עבודה', 'שם פרויקט/מפה', 'עיר', 'כתובת', 'מיקום קלוז׳ר/ארונית', 'קלוז׳ר קטן', 'קלוז׳ר בינוני', 'קלוז׳ר גדול', 'פתיחה סגירה', 'היתוך סיבים', 'ארונית פנימית', 'ארונית חיצונית', 'הפעלה', 'התקנת פנל 12 סיב', 'הערות'];
+var WT_Q = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+var WT_NOTE = 17;
+var wtApproved = rows => rows.filter(r => r.approval_status === 'approved');   // בטבלת העבודות – רק דיווחים שאושרו   // עמודות כמות
 function wtRow(r) {
   const L = linesOf(r).map(l => [String(l[0] == null ? '' : l[0]).trim(), String(joinV(l[1]) == null ? '' : joinV(l[1])).trim()]);
   const get = re => { const h = L.find(l => re.test(l[0])); return h ? h[1] : ''; };
@@ -3301,33 +3303,36 @@ function wtRow(r) {
   const pnl = get(/^גודל פנל$/), pnl12 = pnl === '12' ? 1 : 0;
   const notes = [get(/^טקסט חופשי$/), pnl && pnl !== '12' ? `פנל ${pnl} סיב` : '', get(/^פתיחה סגירה עבור$/) ? 'פתיחה סגירה עבור: ' + get(/^פתיחה סגירה עבור$/) : '', get(/^סוג מיקום$/) === 'PPC' && get(/^כמות יח״ד$/) ? 'יח״ד: ' + get(/^כמות יח״ד$/) : ''].filter(Boolean).join(' · ');
   const z = n => n || '';
-  return [dmy(r.date), r.contractor_name || '', type, r.project || '', locs.filter(Boolean).join(' · '), z(small), z(med), z(big), z(open), z(fusion), z(cabIn), z(cabOut), z(act), z(pnl12), notes];
+  const addr = r.address || '';   // הכתובת כבר כוללת מספר בית
+  return [dmy(r.date), r.contractor_name || '', r.company || '', type, r.project || '', r.city || '', addr, locs.filter(Boolean).join(' · '), z(small), z(med), z(big), z(open), z(fusion), z(cabIn), z(cabOut), z(act), z(pnl12), notes];
 }
 function wtData(rows) {
   return [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.contractor_name || '').localeCompare(String(b.contractor_name || ''), 'he')).map(wtRow);
 }
 function wtSheet(rows, ML, scopeTxt, stamp) {
-  const data = wtData(rows), col = XLSX.utils.encode_col, L = 4 + data.length;
+  scopeTxt = 'דיווחים שאושרו בלבד';
+  const data = wtData(wtApproved(rows)), col = XLSX.utils.encode_col, L = 4 + data.length;
   const tot = WT_HEAD.map((h, c) => c === 0 ? 'סה״כ' : c === 1 ? { v: data.length + ' דיווחים', f: undefined } : WT_Q.includes(c) ? { v: data.reduce((a, r) => a + (+r[c] || 0), 0), f: data.length ? `SUM(${col(c)}5:${col(c)}${L})` : undefined } : '');
-  return mSheet(`טבלת עבודות – ${ML}`, `${data.length} דיווחים · ${scopeTxt} · ${stamp}`, WT_HEAD, data, [12, 18, 20, 22, 24, 10, 10, 10, 11, 11, 11, 11, 9, 12, 44], { numCols: WT_Q, total: tot });
+  return mSheet(`טבלת עבודות – ${ML}`, `${data.length} דיווחים · ${scopeTxt} · ${stamp}`, WT_HEAD, data, [12, 18, 11, 20, 22, 14, 24, 24, 10, 10, 10, 11, 11, 11, 11, 9, 12, 44], { numCols: WT_Q, total: tot });
 }
 function exportWorkTableXlsx() {
   if (typeof XLSX === 'undefined') { showToast('ספריית האקסל עדיין נטענת, נסה שוב בעוד רגע'); return; }
-  const A = mAgg(mSel.month, mSel.scope);
-  if (!A.rows.length) { showToast('אין דיווחים בחודש הזה'); return; }
+  const A = mAgg(mSel.month, 'approved');
+  if (!A.rows.length) { showToast('אין דיווחים מאושרים בחודש הזה'); return; }
   try {
     const ML = monthLabelOf(mSel.month), wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, wtSheet(A.rows, ML, mSel.scope === 'approved' ? 'דיווחים שאושרו בלבד' : 'כל הדיווחים', `הופק ב-${new Date().toLocaleDateString('he-IL')}`), 'טבלת עבודות');
-    XLSX.writeFile(wb, `${ML} – טבלת עבודות${mSel.scope === 'approved' ? ' (מאושרים)' : ''}.xlsx`); showToast('טבלת העבודות הורדה');
+    XLSX.writeFile(wb, `${ML} – טבלת עבודות (מאושרים).xlsx`); showToast('טבלת העבודות הורדה');
   } catch (e) { console.error(e); showToast('יצירת הקובץ נכשלה: ' + ((e && e.message) || e)); }
 }
 function wtHtml(rows) {
-  const data = wtData(rows);
+  const data = wtData(wtApproved(rows));
+  if (!data.length) return '<div class="err">אין עדיין דיווחים מאושרים בחודש הזה.</div>';
   const sums = WT_Q.map(c => data.reduce((a, r) => a + (+r[c] || 0), 0));
-  const td = (v, c) => `<td class="${WT_Q.includes(c) ? 'q' : c === 14 ? 'nt' : c === 0 ? 'dt' : ''}">${esc(v)}</td>`;
+  const td = (v, c) => `<td class="${WT_Q.includes(c) ? 'q' : c === WT_NOTE ? 'nt' : c === 0 ? 'dt' : ''}">${esc(v)}</td>`;
   return `<div class="wt-wrap"><table class="wt"><thead><tr>${WT_HEAD.map((h, c) => `<th class="${WT_Q.includes(c) ? 'q' : ''}">${esc(h)}</th>`).join('')}</tr></thead>
     <tbody>${data.map(r => `<tr>${r.map(td).join('')}</tr>`).join('')}</tbody>
-    <tfoot><tr><td>סה״כ</td><td>${data.length} דיווחים</td><td></td><td></td><td></td>${sums.map(n => `<td class="q">${n || ''}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
+    <tfoot><tr><td>סה״כ</td><td>${data.length} דיווחים</td>${'<td></td>'.repeat(WT_Q[0] - 2)}${sums.map(n => `<td class="q">${n || ''}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
 }
 function buildMonthlyWorkbook(month, scope) {
   const A = mAgg(month, scope), ML = monthLabelOf(month), col = XLSX.utils.encode_col;
@@ -3396,7 +3401,7 @@ function renderMonthly() {
       <button class="btn pri" id="m-x">⬇️ הורד אקסל חודשי</button>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${kp('דיווחים', A.rows.length)}${kp('אושרו', nA, 'var(--ok,#16a34a)')}${kp('ממתינים', A.rows.length - nA - nX, 'var(--warn,#d97706)')}${kp('לא אושרו', nX, 'var(--bad,#dc2626)')}${kp('קבלנים', A.names.length)}</div>
-    ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>📋 טבלת עבודות – ${esc(monthLabelOf(mSel.month))}</b><small style="color:var(--mut)">שורה לכל דיווח · גלילה לצדדים</small></div>${wtHtml(A.rows)}</div>
+    ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>📋 טבלת עבודות – ${esc(monthLabelOf(mSel.month))}</b><small style="color:var(--mut)">רק דיווחים שאושרו · שורה לכל דיווח · גלילה לצדדים</small></div>${wtHtml(A.rows)}</div>
     <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>👷 סיכום לפי קבלן – ${esc(monthLabelOf(mSel.month))}</b>${tbl(['קבלן', 'דיווחים', 'אושרו', 'ממתינים', 'לא אושרו', '% אישור', 'ימי פעילות', 'ערים'], conBody)}</div>
     ${A.items.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>🧮 כמויות לפי סעיף וקבלן</b>${tbl(['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], itemBody)}</div>` : ''}
     <small style="color:var(--mut)">האקסל כולל: טבלת עבודות · סיכום חודשי · כמויות לפי קבלן · פעילות יומית · גיליון נפרד לכל קבלן · פירוט מלא של כל הדיווחים. הסכומים באקסל הם נוסחאות חיות.</small>` : '<div class="err">אין דיווחים בחודש ובמסנן שנבחרו.</div>'}`;
