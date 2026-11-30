@@ -801,7 +801,7 @@ header { background: linear-gradient(120deg, #07243f 0%, #0f4c81 55%, #0284c7 12
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 5px; }
 .muted { color: var(--mut); font-size: 12.5px; }
 .map-box { height: 68vh; min-height: 420px; border-radius: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-md); overflow: hidden; }
-.pin-lbl { background:#fff; color:#0f172a; border:1px solid #94a3b8; border-radius:6px; padding:1px 6px; font:700 11px Heebo,Arial,sans-serif; box-shadow:0 1px 4px rgba(0,0,0,.25); white-space:nowrap; }
+.pin-lbl { background:transparent; border:0; box-shadow:none; padding:0; color:#0f172a; font:800 12px Heebo,Arial,sans-serif; white-space:nowrap; text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff,0 0 4px #fff; }
 .pin-lbl:before { display:none; }
 .pin span { display: block; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 3px 9px rgba(0,0,0,.35); }
 .city-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-md); margin-bottom: 18px; overflow: hidden; }
@@ -2720,7 +2720,7 @@ function ensureLeaflet() {
 
 const STATUS_COLOR = r => r.approval_status === 'approved' ? '#059669' : r.approval_status === 'rejected' ? '#e11d48' : '#0f4c81';
 // תווית קבועה על כל סיכה: מספר גוב / עמוד / פילר
-const pinLbl = (mk, r) => { const u = unitOf(r, null); if (u && u.text) mk.bindTooltip(esc(u.text), { permanent: true, direction: 'top', offset: [0, -28], className: 'pin-lbl' }); return mk; };
+const pinLbl = (mk, r) => { const u = unitOf(r, null); if (u && u.text) mk.bindTooltip(esc(u.text), { permanent: true, direction: 'bottom', offset: [0, 2], className: 'pin-lbl' }); return mk; };
 const pinIcon = r => L.divIcon({ className: 'pin', html: `<span style="background:${STATUS_COLOR(r)}"></span>`, iconSize: [26, 26], iconAnchor: [13, 26], popupAnchor: [0, -24] });
 function addBase(map) {
   // ברירת מחדל: מפת רחובות של Esri (אותו שרת של הלוויין שעובד); חלופות: CARTO ו-OpenStreetMap
