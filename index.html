@@ -2056,10 +2056,29 @@ async function renderBin() {
   if (!rows) { $('#list').innerHTML = AUD_SQL_HINT; return; }
   _binOk = true;
   $('#list').innerHTML = `<div class="card" style="padding:16px"><h3 style="margin:0 0 4px">🗑️ סל מחזור</h3><div class="msg" style="margin-bottom:10px">דיווחים שנמחקו. אפשר לשחזר אותם עם התמונות. "מחיקה סופית" מוחקת גם את התמונות ואי אפשר לבטל אותה.</div>` +
+    (rows.length ? `<div id="binbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="binall"> בחר הכל</label><button class="btn sm bad" id="binpurge" disabled>🗑️ רוקן סל מחזור – הנבחרים (0)</button></div>` : '') +
     (rows.length ? rows.map(x => { const r = x.report || {}; return `<div class="loc" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)">
+      <input type="checkbox" class="binsel" data-bid="${x.id}" data-rid="${esc(x.report_id || '')}" style="width:20px;height:20px">
       <div style="flex:1;min-width:200px"><b>${esc(r.project || 'ללא שם')}</b> · ${esc(r.city || '')}<br><small style="color:var(--mut)">${esc(r.contractor_name || '')} · ${esc(r.company || '')} · נמחק ${fdtH(x.deleted_at)} ע"י ${esc(x.deleted_by_email || '—')}</small></div>
       <button class="btn sm pri" data-restore="${x.id}">♻️ שחזור</button>
       <button class="btn sm bad" data-purge="${x.id}" data-rid="${esc(x.report_id || '')}">מחיקה סופית</button></div>`; }).join('') : '<div class="msg">הסל ריק.</div>') + '</div>';
+  const sels = () => [...document.querySelectorAll('.binsel:checked')];
+  const updBin = () => { const n = sels().length, bt = $('#binpurge'); if (!bt) return; bt.disabled = !n; bt.textContent = `🗑️ רוקן סל מחזור – הנבחרים (${n})`; const all = $('#binall'); if (all) all.checked = n && n === document.querySelectorAll('.binsel').length; };
+  document.querySelectorAll('.binsel').forEach(c => c.onchange = updBin);
+  if ($('#binall')) $('#binall').onchange = e => { document.querySelectorAll('.binsel').forEach(c => c.checked = e.target.checked); updBin(); };
+  if ($('#binpurge')) $('#binpurge').onclick = async () => {
+    const list = sels(); if (!list.length) return;
+    if (!(await dlg({ title: 'מחיקה סופית של הנבחרים', text: `למחוק סופית ${list.length} דיווחים והתמונות שלהם? אי אפשר יהיה לשחזר.`, ok: 'מחק סופית', danger: true }))) return;
+    $('#binpurge').disabled = true; let ok = 0, fail = 0;
+    for (const c of list) {
+      const rid = c.dataset.rid;
+      const r = await api(`${SB}/rest/v1/rpc/admin_purge_deleted`, { method: 'POST', body: JSON.stringify({ p_id: +c.dataset.bid }) });
+      if (!r.ok) { fail++; continue; }
+      ok++;
+      if (rid) { try { const nm = await listPhotos(rid); if (nm.length) await api(`${SB}/storage/v1/object/${BUCKET}`, { method: 'DELETE', body: JSON.stringify({ prefixes: nm.map(n => `${rid}/${n}`) }) }); } catch (e) {} }
+    }
+    showToast(fail ? `נמחקו ${ok}, נכשלו ${fail}` : `נמחקו סופית ${ok} דיווחים`); renderBin();
+  };
   document.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     const r = await api(`${SB}/rest/v1/rpc/admin_restore_report`, { method: 'POST', body: JSON.stringify({ p_id: +b.dataset.restore }) });
