@@ -2264,6 +2264,10 @@ function metaKeysOf(r) {
   const extraKeys = Object.keys(r).filter(k => !['id', 'photos', 'details', 'report_id', 'exported_at', 'exported_by', 'approval_status', 'approval_note', 'approved_by', 'approved_at', ...priorityKeys].includes(k) && r[k] != null && r[k] !== '' && !((k === 'lat' || k === 'lon') && gpsOf(r)));
   return [...priorityKeys.filter(k => k in r), ...extraKeys];
 }
+// תאים ב-PDF/הדפסה: תאריכים בתא LTR מפורש (בלי תלות ב-bidi של הרינדור) כדי שלא יתהפכו
+var pdfTdStyle = 'direction:ltr;text-align:right;unicode-bidi:plaintext';
+var pdfTd = (k, v) => (k === 'date' || k === 'created_at' || k === 'updated_at') && v ? `<td style="${pdfTdStyle}">${k === 'date' ? esc(dmy(v)) : esc(fdt(new Date(v)))}</td>` : `<td>${fmt(k, v)}</td>`;
+var pdfTdV = v => /^\s*\d{4}-\d{2}-\d{2}\s*$/.test(String(Array.isArray(v) ? v.join(', ') : v)) ? `<td style="${pdfTdStyle}">${esc(valFmt(v))}</td>` : `<td>${esc(valFmt(v))}</td>`;
 function buildReportSheet(r, items, srcOf = u => u) {
   const keys = metaKeysOf(r), lines = linesOf(r), gps = gpsOf(r);
   return `
@@ -2274,14 +2278,14 @@ function buildReportSheet(r, items, srcOf = u => u) {
           <div style="font-size:13px;opacity:0.9">מזהה דיווח: #${esc(r.report_id)} | הופק בתאריך: ${new Date().toLocaleDateString('he-IL')}</div>
         </div>
         <table><tbody>
-          ${keys.map(k => `<tr><th style="width:32%">${esc(LABELS[k] || k)}</th><td>${fmt(k, r[k])}</td></tr>`).join('')}
+          ${keys.map(k => `<tr><th style="width:32%">${esc(LABELS[k] || k)}</th>${pdfTd(k, r[k])}</tr>`).join('')}
           ${gps ? `<tr><th>נ.צ (קואורדינטות)</th><td style="direction:ltr;text-align:right">${esc(ncText(gps))}</td></tr>` : ''}
         </tbody></table>
         ${lines.length ? `
           <h3 style="margin:22px 0 8px;color:#0f4c81;border-bottom:2px solid #0f4c81;padding-bottom:6px">פירוט עבודות שבוצעו</h3>
           <table>
             <thead><tr><th style="width:42%">סעיף / פעולה</th><th>פירוט / כמות מדווחת</th></tr></thead>
-            <tbody>${lines.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(valFmt(v))}</td></tr>`).join('')}</tbody>
+            <tbody>${lines.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td>${pdfTdV(v)}</tr>`).join('')}</tbody>
           </table>` : ''}
       </div>` +
     items.map((i, idx) => `<div class="p"><div style="text-align:center;width:100%"><h3 style="color:#0f4c81;margin:0 0 10px">${esc(i.cat || 'תיעוד מצולם')} (${idx + 1}/${items.length})</h3><img src="${esc(srcOf(i.url))}"></div></div>`).join('');
@@ -2700,7 +2704,7 @@ const popupHtml = (r, g) => `<div dir="rtl" style="font-family:Heebo,Arial,sans-
     <a target="_blank" rel="noopener" href="https://waze.com/ul?ll=${g.latitude},${g.longitude}&navigate=yes" style="padding:6px 10px;background:#f1f5f9;border-radius:7px;text-decoration:none;color:#0f172a;font-weight:700">Waze ↗</a>
   </div></div>`;
 
-const FIELD_RE = { city: /^(עיר|ישוב|יישוב|שם עיר)$/, project: /^(שם פרויקט|פרויקט|פרויקט \/ אתר|שם האתר|אתר)$/ };
+const FIELD_RE = { city: /^(עיר|ישוב|יישוב|שם עיר)$/, project: /^(שם פרויקט|שם פרויקט\/מפה|פרויקט|פרויקט \/ אתר|שם האתר|אתר)$/ };
 function fieldOf(r, kind) {
   const v = r[kind]; if (v != null && String(v).trim() !== '') return String(v).trim();
   for (const [k, val] of linesOf(r)) if (FIELD_RE[kind].test(String(k).replace(/[:׳']/g, '').trim())) { const x = String(joinV(val)).trim(); if (x) return x; }
@@ -2983,7 +2987,7 @@ function buildWorkbook(rows, title, subtitle) {
   const canonOf = name => {
     const t = String(name).replace(/[:׳']/g, '').trim();
     if (/^(תאריך|תאריך ביצוע)$/.test(t)) return 'date';
-    if (/^(שם פרויקט|פרויקט|פרויקט \/ אתר|שם האתר|אתר)$/.test(t)) return 'project';
+    if (/^(שם פרויקט|שם פרויקט\/מפה|פרויקט|פרויקט \/ אתר|שם האתר|אתר)$/.test(t)) return 'project';
     if (/^(עיר|ישוב|יישוב|שם עיר)$/.test(t)) return 'city';
     if (/^(כתובת|כתובת מדויקת)$/.test(t)) return 'address';
     return null;
@@ -3120,7 +3124,7 @@ var mSel = { month: '', scope: 'all' };
 var M_ID_RE = /מספר|מס['׳]|#|טלפון|קוד|מזהה|צב[״"]?ד/;
 var M_NOTE_RE = /טקסט|הערות|הערה|תיאור|פירוט|נ\.?צ|קואורד|gps/i;
 var M_PHOTO_RE = /תמונ|צילום|photo|image|img|pic/i;
-var M_BASE_RE = /^(תאריך|תאריך ביצוע|שם פרויקט|פרויקט|פרויקט \/ אתר|שם האתר|אתר|עיר|ישוב|יישוב|שם עיר|כתובת|כתובת מדויקת)$/;
+var M_BASE_RE = /^(תאריך|תאריך ביצוע|שם פרויקט|שם פרויקט\/מפה|פרויקט|פרויקט \/ אתר|שם האתר|אתר|עיר|ישוב|יישוב|שם עיר|כתובת|כתובת מדויקת)$/;
 function mLines(r) {
   const out = [];
   linesOf(r).forEach(l => {
@@ -3499,7 +3503,7 @@ async function openDetail(id) {
         </div>
         <table>
           <tbody>
-            ${allMetaKeys.map(k => `<tr><th style="width:32%">${esc(LABELS[k] || k)}</th><td>${fmt(k, r[k])}</td></tr>`).join('')}
+            ${allMetaKeys.map(k => `<tr><th style="width:32%">${esc(LABELS[k] || k)}</th>${pdfTd(k, r[k])}</tr>`).join('')}
             ${gps ? `<tr><th>נ.צ (קואורדינטות)</th><td style="direction:ltr;text-align:right">${esc(ncText(gps))}</td></tr>` : ''}
           </tbody>
         </table>
@@ -3507,7 +3511,7 @@ async function openDetail(id) {
           <h3 style="margin:22px 0 8px;color:#0f4c81;border-bottom:2px solid #0f4c81;padding-bottom:6px">פירוט עבודות שבוצעו</h3>
           <table>
             <thead><tr><th style="width:42%">סעיף / פעולה</th><th>פירוט / כמות מדווחת</th></tr></thead>
-            <tbody>${lines.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(valFmt(v))}</td></tr>`).join('')}</tbody>
+            <tbody>${lines.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td>${pdfTdV(v)}</tr>`).join('')}</tbody>
           </table>
         ` : ''}
       </div>` +
