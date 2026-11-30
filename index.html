@@ -801,6 +801,8 @@ header { background: linear-gradient(120deg, #07243f 0%, #0f4c81 55%, #0284c7 12
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 5px; }
 .muted { color: var(--mut); font-size: 12.5px; }
 .map-box { height: 68vh; min-height: 420px; border-radius: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-md); overflow: hidden; }
+.pin-lbl { background:#fff; color:#0f172a; border:1px solid #94a3b8; border-radius:6px; padding:1px 6px; font:700 11px Heebo,Arial,sans-serif; box-shadow:0 1px 4px rgba(0,0,0,.25); white-space:nowrap; }
+.pin-lbl:before { display:none; }
 .pin span { display: block; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 3px 9px rgba(0,0,0,.35); }
 .city-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-md); margin-bottom: 18px; overflow: hidden; }
 .city-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: linear-gradient(120deg, #0a2a4a, #0f4c81); color: #fff; }
@@ -1378,7 +1380,7 @@ async function setSavedFlag(r, on) {
 const savedInfo = r => !isSaved(r) ? '' : [r.exported_by ? 'ע"י ' + r.exported_by : '', r.exported_at ? new Date(r.exported_at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join(' · ');
 function ncText(g) { return g ? `${(+g.latitude).toFixed(6)}, ${(+g.longitude).toFixed(6)}` : ''; }
 function copyNC(t) { navigator.clipboard.writeText(t).then(() => showToast('הנ.צ הועתק: ' + t)).catch(() => { prompt('העתק נ.צ:', t); }); }
-const UNIT_WORD = '(גוב|גובים|עמוד|עמודים|manhole|pole)';
+const UNIT_WORD = '(גוב|גובים|עמוד|עמודים|פילר|פילרים|manhole|pole)';
 const UNIT_NUM_RE = new RegExp("((מס['׳]?|מספר|num|no\\.?|#)\\s*" + UNIT_WORD + ")|(" + UNIT_WORD + "\\s*(מס['׳]?|מספר|num|no\\.?|#))", 'i');
 const UNIT_EXACT_RE = new RegExp('^\\s*' + UNIT_WORD + '\\s*$', 'i');
 const unitKeyOk = k => UNIT_NUM_RE.test(k) || UNIT_EXACT_RE.test(k);
@@ -1389,7 +1391,7 @@ function unitOf(r, p) {
     if (val == null || typeof val === 'object') return;
     const v = String(val).trim();
     if (!v || v === '—') return;
-    const kind = /עמוד|pole/i.test(key) ? 'עמוד' : 'גוב';
+    const kind = /פילר/.test(key) ? 'פילר' : /עמוד|pole/i.test(key) ? 'עמוד' : 'גוב';
     if (!found.some(f => f.kind === kind)) found.push({ kind, num: v });
   };
   if (p) for (const k of Object.keys(p)) if (k !== 'url' && k !== 'category' && unitKeyOk(k)) add(k, p[k]);
@@ -2623,10 +2625,33 @@ function renderHubPhotoCard(i) {
         <button onclick="openLightbox('${esc(i.url)}', '${esc(safeTitle)}')" title="הגדל">🔍 הצג</button>
         <button onclick="sharePhoto('${esc(i.url)}', '${esc(safeTitle)}')" title="שתף">📤 שלח</button>
         <button onclick="openDetail('${esc(i.report_id)}')" title="פתח דיווח">📄 דיווח</button>
+        ${userRole === 'admin' ? `<button class="bad" data-delph="${esc(i.url)}" data-rid="${esc(i.report_id)}" title="מחק תמונה">🗑️ מחק</button>` : ''}
       </div>
     </div>
   `;
 }
+
+/* מחיקת תמונה בודדת מהגלריה (מנהל מערכת בלבד): מוחקת את הקובץ מהאחסון ומסירה אותה מהדיווח */
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('[data-delph]'); if (!b) return;
+  ev.preventDefault();
+  if (userRole !== 'admin') return;
+  const url = b.dataset.delph, rid = b.dataset.rid;
+  if (!(await dlg({ title: 'מחיקת תמונה', text: 'למחוק את התמונה סופית מהאחסון ומהדיווח? אי אפשר יהיה לשחזר אותה.', ok: 'מחק תמונה', danger: true }))) return;
+  b.disabled = true;
+  const r = reports.find(x => x.report_id === rid);
+  if (!r) { showToast('הדיווח לא נמצא'); b.disabled = false; return; }
+  const arr = photosOf(r).filter(p => p.url !== url);
+  const body = { photos: typeof r.photos === 'string' ? JSON.stringify(arr) : arr };
+  const u = await api(`${SB}/rest/v1/reports?report_id=eq.${encodeURIComponent(rid)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+  const upd = u.ok ? await u.json() : [];
+  if (!u.ok || !upd.length) { showToast('המחיקה נכשלה'); b.disabled = false; return; }
+  const m = url.split('/' + BUCKET + '/')[1];
+  if (m) { try { await api(`${SB}/storage/v1/object/${BUCKET}`, { method: 'DELETE', body: JSON.stringify({ prefixes: [decodeURIComponent(m.split('?')[0])] }) }); } catch (e) {} }
+  r.photos = body.photos;
+  showToast('התמונה נמחקה');
+  refresh();
+});
 
 /* Executive Summary & Analytics Tab */
 function renderAnalytics(rows) {
@@ -2694,6 +2719,8 @@ function ensureLeaflet() {
 }
 
 const STATUS_COLOR = r => r.approval_status === 'approved' ? '#059669' : r.approval_status === 'rejected' ? '#e11d48' : '#0f4c81';
+// תווית קבועה על כל סיכה: מספר גוב / עמוד / פילר
+const pinLbl = (mk, r) => { const u = unitOf(r, null); if (u && u.text) mk.bindTooltip(esc(u.text), { permanent: true, direction: 'top', offset: [0, -28], className: 'pin-lbl' }); return mk; };
 const pinIcon = r => L.divIcon({ className: 'pin', html: `<span style="background:${STATUS_COLOR(r)}"></span>`, iconSize: [26, 26], iconAnchor: [13, 26], popupAnchor: [0, -24] });
 function addBase(map) {
   // ברירת מחדל: מפת רחובות של Esri (אותו שרת של הלוויין שעובד); חלופות: CARTO ו-OpenStreetMap
@@ -2900,7 +2927,7 @@ async function renderMap(rows) {
   killMaps();
   $('#list').innerHTML = `
     <div class="map-bar">
-      <input id="mapq" type="search" inputmode="text" dir="auto" placeholder="🔎 חיפוש לפי מספר גוב / עמוד" value="${esc(window.mapUnitQ || '')}" style="min-width:210px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--tx);font:inherit">
+      <input id="mapq" type="search" inputmode="text" dir="auto" placeholder="🔎 חיפוש לפי מספר גוב / עמוד / פילר" value="${esc(window.mapUnitQ || '')}" style="min-width:210px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--tx);font:inherit">
       <div class="seg"><button type="button" class="${mapMode === 'all' ? 'on' : ''}" data-mm="all">🗺️ מפה כללית</button><button type="button" class="${mapMode === 'cities' ? 'on' : ''}" data-mm="cities">🏙️ לפי ערים</button><button type="button" data-topl="1">📍 רשימת מיקומים</button></div>
       <div class="legend"><span><i style="background:#059669"></i>אושר</span><span><i style="background:#e11d48"></i>לא אושר</span><span><i style="background:#0f4c81"></i>ממתין</span></div>
       <span class="muted">${pts.length} מיקומים</span>
@@ -2919,7 +2946,7 @@ async function renderMap(rows) {
     mapObj = L.map('map', { zoomControl: true }).setView([31.5, 34.9], 8);
     addBase(mapObj);
     const bounds = [];
-    pts.forEach(({ r, g }) => { L.marker([g.latitude, g.longitude], { icon: pinIcon(r) }).addTo(mapObj).bindPopup(popupHtml(r, g)); bounds.push([g.latitude, g.longitude]); });
+    pts.forEach(({ r, g }) => { pinLbl(L.marker([g.latitude, g.longitude], { icon: pinIcon(r) }).addTo(mapObj).bindPopup(popupHtml(r, g)), r); bounds.push([g.latitude, g.longitude]); });
     if (bounds.length) mapObj.fitBounds(bounds, { padding: [35, 35], maxZoom: 16 });
     [100, 400, 1000].forEach(t => setTimeout(() => { if (mapObj) mapObj.invalidateSize(); }, t));
     return;
@@ -2952,7 +2979,7 @@ async function renderMap(rows) {
     const el = document.getElementById('cm-' + ci); if (!el) return;
     const m = L.map(el, { scrollWheelZoom: false }).setView([list[0].g.latitude, list[0].g.longitude], 15);
     addBase(m);
-    const markers = list.map(({ r, g }) => L.marker([g.latitude, g.longitude], { icon: pinIcon(r) }).addTo(m).bindPopup(popupHtml(r, g)));
+    const markers = list.map(({ r, g }) => pinLbl(L.marker([g.latitude, g.longitude], { icon: pinIcon(r) }).addTo(m).bindPopup(popupHtml(r, g)), r));
     m.fitBounds(list.map(x => [x.g.latitude, x.g.longitude]), { padding: [30, 30], maxZoom: 17 });
     cityMaps.push(m);
     el.closest('.city-card').querySelectorAll('[data-focus]').forEach(c => c.onclick = () => {
