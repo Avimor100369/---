@@ -592,6 +592,20 @@ header { -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: sat
 .work-table tr:nth-child(even) td { background: var(--card-alt); }
 .work-table td:first-child { font-weight: 700; color: var(--tx-sec); width: 38%; }
 
+
+/* טבלת עבודות חודשית */
+.wt-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.wt { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 13px; }
+.wt th { position: sticky; top: 0; z-index: 2; background: #0f4c81; color: #fff; font-weight: 800; padding: 10px 10px; white-space: nowrap; text-align: center; border-left: 1px solid rgba(255,255,255,.15); }
+.wt th.q { background: #155e9c; }
+.wt td { padding: 8px 10px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); white-space: nowrap; text-align: right; }
+.wt td.q { text-align: center; font-weight: 800; color: var(--pri); min-width: 64px; }
+.wt td.nt { white-space: normal; min-width: 220px; max-width: 360px; color: var(--tx-sec); }
+.wt td.dt { direction: ltr; text-align: center; font-variant-numeric: tabular-nums; }
+.wt tbody tr:nth-child(even) td { background: var(--card-alt); }
+.wt tbody tr:hover td { background: var(--pri-light); }
+.wt tfoot td { position: sticky; bottom: 0; background: var(--pri-light); color: var(--pri); font-weight: 800; border-top: 2px solid var(--pri); }
+
 /* Photo Gallery & Lightbox */
 .gallery-cat-header {
   display: flex;
@@ -3243,6 +3257,78 @@ function mSheet(title, sub, head, data, widths, o) {
   if (data.length) ws['!autofilter'] = { ref: `${XLSX.utils.encode_cell({ r: 3, c: 0 })}:${XLSX.utils.encode_cell({ r: 3 + data.length, c: N - 1 })}` };
   return ws;
 }
+
+/* ===================== טבלת עבודות חודשית (שורה לכל דיווח) ===================== */
+var WT_HEAD = ['תאריך דיווח', 'שם טכנאי', 'סוג עבודה', 'שם פרויקט/מפה', 'מיקום קלוז׳ר/ארונית', 'קלוז׳ר קטן', 'קלוז׳ר בינוני', 'קלוז׳ר גדול', 'פתיחה סגירה', 'היתוך סיבים', 'ארונית פנימית', 'ארונית חיצונית', 'הפעלה', 'התקנת פנל 12 סיב', 'הערות'];
+var WT_Q = [5, 6, 7, 8, 9, 10, 11, 12, 13];   // עמודות כמות
+function wtRow(r) {
+  const L = linesOf(r).map(l => [String(l[0] == null ? '' : l[0]).trim(), String(joinV(l[1]) == null ? '' : joinV(l[1])).trim()]);
+  const get = re => { const h = L.find(l => re.test(l[0])); return h ? h[1] : ''; };
+  const wk0 = get(/^סוג עבודה$/), wk = wk0 === 'הפעלות' ? 'הפעלה בלבד' : wk0, sub = get(/^סוג תחזוקה$/), ks = get(/^מה הוקם\??$/);
+  const type = wk === 'תחזוקה' && sub ? 'תחזוקה – ' + sub : (wk === 'הקמות' || wk === 'לקוח עסקי') && ks ? wk + ' – ' + ks : wk;
+  // מיקום
+  const locs = [];
+  const loc = get(/^גוב(,| או)/);
+  if (loc === 'אחר') locs.push('אחר: ' + get(/^פירוט מיקום/));
+  else if (loc) locs.push((loc + ' ' + get(new RegExp('^מספר ' + loc + '$'))).trim());
+  const cl = get(/^מיקום ארונית$/);
+  if (cl === 'פנימי') locs.push(get(/^סוג מיקום$/) || 'פנימי');
+  else if (cl === 'חיצוני') {
+    const ext = get(/^מיקום חיצוני$/);
+    if (ext === 'עמוד') locs.push(('עמוד ' + get(/^מספר עמוד$/)).trim());
+    else if (ext === 'פילר') locs.push(('פילר ' + get(/^מספר פילר$/)).trim());
+    else if (ext === 'אחר') locs.push('אחר: ' + get(/^פירוט$/));
+    else if (ext) locs.push(ext);
+  }
+  // קלוז׳רים
+  let ct = get(/^סוג קלוז׳ר$/); ct = ({ 'קטן': 'התקנת קלוז׳ר קטן', 'בינוני': 'התקנת קלוז׳ר בינוני', 'גדול': 'התקנת קלוז׳ר גדול' })[ct] || ct;
+  const fus = Number(get(/^כמות היתוכים בקלוז׳ר$/)) || 0;
+  let small = /קטן/.test(ct) ? 1 : 0, med = /בינוני/.test(ct) ? 1 : 0, big = /גדול/.test(ct) ? 1 : 0, open = ct === 'פתיחה סגירה' ? 1 : 0, fusion = 0;
+  if (wk === 'ציר הזנה') fusion += fus;
+  else if (open && fus > 12) fusion += fus;
+  // פתיחת קלוז׳רים בתחזוקה (שורות "קלוז׳ר 1", "קלוז׳ר 2"...)
+  L.filter(l => /^קלוז׳ר \d+$/.test(l[0])).forEach(l => {
+    open++;
+    const fm = /כמות היתוכים:\s*(\d+)/.exec(l[1]); const n = fm ? +fm[1] : 0; if (n > 12) fusion += n;
+    const im = /תשתית:\s*([^·]+?)\s*·\s*מספר [^:]+:\s*([^·]+)/.exec(l[1]), km = /מספר קלוז׳ר:\s*([^·]+)/.exec(l[1]);
+    if (im) locs.push(im[1].trim() + ' ' + im[2].trim()); else if (km) locs.push('קלוז׳ר ' + km[1].trim());
+  });
+  // ארונית – בהקמה
+  const cabIn = ks === 'ארונית' && cl === 'פנימי' ? 1 : 0, cabOut = ks === 'ארונית' && cl === 'חיצוני' ? 1 : 0;
+  // הפעלה – כל "כולל הפעלה" + הפעלה בלבד
+  let act = L.filter(l => l[1] === 'כולל הפעלה').length; if (wk === 'הפעלה בלבד' && !act) act = 1;
+  // פנל
+  const pnl = get(/^גודל פנל$/), pnl12 = pnl === '12' ? 1 : 0;
+  const notes = [get(/^טקסט חופשי$/), pnl && pnl !== '12' ? `פנל ${pnl} סיב` : '', get(/^פתיחה סגירה עבור$/) ? 'פתיחה סגירה עבור: ' + get(/^פתיחה סגירה עבור$/) : '', get(/^סוג מיקום$/) === 'PPC' && get(/^כמות יח״ד$/) ? 'יח״ד: ' + get(/^כמות יח״ד$/) : ''].filter(Boolean).join(' · ');
+  const z = n => n || '';
+  return [dmy(r.date), r.contractor_name || '', type, r.project || '', locs.filter(Boolean).join(' · '), z(small), z(med), z(big), z(open), z(fusion), z(cabIn), z(cabOut), z(act), z(pnl12), notes];
+}
+function wtData(rows) {
+  return [...rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.contractor_name || '').localeCompare(String(b.contractor_name || ''), 'he')).map(wtRow);
+}
+function wtSheet(rows, ML, scopeTxt, stamp) {
+  const data = wtData(rows), col = XLSX.utils.encode_col, L = 4 + data.length;
+  const tot = WT_HEAD.map((h, c) => c === 0 ? 'סה״כ' : c === 1 ? { v: data.length + ' דיווחים', f: undefined } : WT_Q.includes(c) ? { v: data.reduce((a, r) => a + (+r[c] || 0), 0), f: data.length ? `SUM(${col(c)}5:${col(c)}${L})` : undefined } : '');
+  return mSheet(`טבלת עבודות – ${ML}`, `${data.length} דיווחים · ${scopeTxt} · ${stamp}`, WT_HEAD, data, [12, 18, 20, 22, 24, 10, 10, 10, 11, 11, 11, 11, 9, 12, 44], { numCols: WT_Q, total: tot });
+}
+function exportWorkTableXlsx() {
+  if (typeof XLSX === 'undefined') { showToast('ספריית האקסל עדיין נטענת, נסה שוב בעוד רגע'); return; }
+  const A = mAgg(mSel.month, mSel.scope);
+  if (!A.rows.length) { showToast('אין דיווחים בחודש הזה'); return; }
+  try {
+    const ML = monthLabelOf(mSel.month), wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, wtSheet(A.rows, ML, mSel.scope === 'approved' ? 'דיווחים שאושרו בלבד' : 'כל הדיווחים', `הופק ב-${new Date().toLocaleDateString('he-IL')}`), 'טבלת עבודות');
+    XLSX.writeFile(wb, `${ML} – טבלת עבודות${mSel.scope === 'approved' ? ' (מאושרים)' : ''}.xlsx`); showToast('טבלת העבודות הורדה');
+  } catch (e) { console.error(e); showToast('יצירת הקובץ נכשלה: ' + ((e && e.message) || e)); }
+}
+function wtHtml(rows) {
+  const data = wtData(rows);
+  const sums = WT_Q.map(c => data.reduce((a, r) => a + (+r[c] || 0), 0));
+  const td = (v, c) => `<td class="${WT_Q.includes(c) ? 'q' : c === 14 ? 'nt' : c === 0 ? 'dt' : ''}">${esc(v)}</td>`;
+  return `<div class="wt-wrap"><table class="wt"><thead><tr>${WT_HEAD.map((h, c) => `<th class="${WT_Q.includes(c) ? 'q' : ''}">${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${data.map(r => `<tr>${r.map(td).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><td>סה״כ</td><td>${data.length} דיווחים</td><td></td><td></td><td></td>${sums.map(n => `<td class="q">${n || ''}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
+}
 function buildMonthlyWorkbook(month, scope) {
   const A = mAgg(month, scope), ML = monthLabelOf(month), col = XLSX.utils.encode_col;
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
@@ -3250,6 +3336,8 @@ function buildMonthlyWorkbook(month, scope) {
   const nA = A.rows.filter(r => r.approval_status === 'approved').length, nX = A.rows.filter(r => r.approval_status === 'rejected').length;
   const cities = new Set(A.rows.map(r => String(r.city || '').trim()).filter(Boolean)).size, projs = new Set(A.rows.map(r => String(r.project || '').trim()).filter(Boolean)).size;
   const days = new Set(A.rows.map(mDay).filter(Boolean)).size;
+  // 0. טבלת עבודות – שורה לכל דיווח
+  try { XLSX.utils.book_append_sheet(wb, wtSheet(A.rows, ML, scopeTxt, stamp), 'טבלת עבודות'); } catch (e) { console.error(e); }
   // 1. סיכום חודשי
   const s1 = A.names.map((n, i) => { const o = A.cons.get(n), R = 5 + i; return [n, o.n, o.a, o.p, o.x, { v: o.n ? o.a / o.n : 0, f: `IF(B${R}=0,0,C${R}/B${R})` }, o.days.size, o.cities.size, o.projects.size]; });
   const L1 = 4 + s1.length;
@@ -3270,7 +3358,7 @@ function buildMonthlyWorkbook(month, scope) {
     ['תאריך', 'יום', ...A.names, 'סה״כ'], s3, [14, 10, ...A.names.map(() => 14), 12], { numCols: A.names.map((_, i) => 2 + i).concat([2 + nc3]), total: t3,
       cellFill: (i, c, v, row) => { if (c < 2) return (row[1] === 'שישי' || row[1] === 'שבת') ? ['E2E8F0', '475569'] : null; return typeof v === 'number' && v > 0 && c < 2 + nc3 ? ['BBF7D0', '065F46'] : ((row[1] === 'שישי' || row[1] === 'שבת') ? ['F1F5F9'] : null); } }), 'פעילות יומית');
   // 4. גיליון לכל קבלן
-  const used = new Set(['סיכום חודשי', 'כמויות לפי קבלן', 'פעילות יומית', 'פירוט דיווחים']);
+  const used = new Set(['טבלת עבודות', 'סיכום חודשי', 'כמויות לפי קבלן', 'פעילות יומית', 'פירוט דיווחים']);
   A.names.forEach(n => {
     const o = A.cons.get(n); let nm = String(n).replace(/[\\\/\?\*\[\]:]/g, '').trim().slice(0, 27) || 'קבלן'; let u = nm, k = 2; while (used.has(u)) u = nm + ' ' + (k++); used.add(u);
     const rows = [...o.rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.report_id).localeCompare(String(b.report_id)));
@@ -3304,15 +3392,18 @@ function renderMonthly() {
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
       <select id="m-mo">${months.map(k => `<option value="${k}"${k === mSel.month ? ' selected' : ''}>${esc(monthLabelOf(k))}</option>`).join('')}</select>
       <select id="m-sc"><option value="all"${mSel.scope === 'all' ? ' selected' : ''}>כל הדיווחים</option><option value="approved"${mSel.scope === 'approved' ? ' selected' : ''}>רק דיווחים שאושרו</option></select>
-      <button class="btn pri" id="m-x" style="margin-inline-start:auto">⬇️ הורד אקסל חודשי</button>
+      <button class="btn" id="m-wt" style="margin-inline-start:auto">⬇️ טבלת עבודות (אקסל)</button>
+      <button class="btn pri" id="m-x">⬇️ הורד אקסל חודשי</button>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${kp('דיווחים', A.rows.length)}${kp('אושרו', nA, 'var(--ok,#16a34a)')}${kp('ממתינים', A.rows.length - nA - nX, 'var(--warn,#d97706)')}${kp('לא אושרו', nX, 'var(--bad,#dc2626)')}${kp('קבלנים', A.names.length)}</div>
-    ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>👷 סיכום לפי קבלן – ${esc(monthLabelOf(mSel.month))}</b>${tbl(['קבלן', 'דיווחים', 'אושרו', 'ממתינים', 'לא אושרו', '% אישור', 'ימי פעילות', 'ערים'], conBody)}</div>
+    ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>📋 טבלת עבודות – ${esc(monthLabelOf(mSel.month))}</b><small style="color:var(--mut)">שורה לכל דיווח · גלילה לצדדים</small></div>${wtHtml(A.rows)}</div>
+    <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>👷 סיכום לפי קבלן – ${esc(monthLabelOf(mSel.month))}</b>${tbl(['קבלן', 'דיווחים', 'אושרו', 'ממתינים', 'לא אושרו', '% אישור', 'ימי פעילות', 'ערים'], conBody)}</div>
     ${A.items.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>🧮 כמויות לפי סעיף וקבלן</b>${tbl(['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], itemBody)}</div>` : ''}
-    <small style="color:var(--mut)">האקסל כולל: סיכום חודשי · כמויות לפי קבלן · פעילות יומית · גיליון נפרד לכל קבלן · פירוט מלא של כל הדיווחים. הסכומים באקסל הם נוסחאות חיות.</small>` : '<div class="err">אין דיווחים בחודש ובמסנן שנבחרו.</div>'}`;
+    <small style="color:var(--mut)">האקסל כולל: טבלת עבודות · סיכום חודשי · כמויות לפי קבלן · פעילות יומית · גיליון נפרד לכל קבלן · פירוט מלא של כל הדיווחים. הסכומים באקסל הם נוסחאות חיות.</small>` : '<div class="err">אין דיווחים בחודש ובמסנן שנבחרו.</div>'}`;
   $('#m-mo').onchange = e => { mSel.month = e.target.value; renderMonthly(); };
   $('#m-sc').onchange = e => { mSel.scope = e.target.value; renderMonthly(); };
   $('#m-x').onclick = exportMonthlyXlsx;
+  $('#m-wt').onclick = exportWorkTableXlsx;
 }
 
 /* ייצוא לפי הסינון הנוכחי – הורדה רגילה */
