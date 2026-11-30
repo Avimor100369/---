@@ -801,8 +801,8 @@ header { background: linear-gradient(120deg, #07243f 0%, #0f4c81 55%, #0284c7 12
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 5px; }
 .muted { color: var(--mut); font-size: 12.5px; }
 .map-box { height: 68vh; min-height: 420px; border-radius: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-md); overflow: hidden; }
-.pin-lbl { background:transparent; border:0; box-shadow:none; padding:0; color:#0f172a; font:800 12px Heebo,Arial,sans-serif; white-space:nowrap; text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff,0 0 4px #fff; }
-.pin-lbl:before { display:none; }
+.leaflet-tooltip.pin-lbl { background:transparent !important; border:0 !important; box-shadow:none !important; padding:0 !important; margin:0 !important; color:#0f172a; font:800 12px Heebo,Arial,sans-serif; white-space:nowrap; text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff,0 0 4px #fff; }
+.leaflet-tooltip.pin-lbl:before, .leaflet-tooltip-bottom.pin-lbl:before, .leaflet-tooltip-top.pin-lbl:before { display:none !important; border:0 !important; }
 .pin span { display: block; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 3px 9px rgba(0,0,0,.35); }
 .city-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-md); margin-bottom: 18px; overflow: hidden; }
 .city-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: linear-gradient(120deg, #0a2a4a, #0f4c81); color: #fff; }
