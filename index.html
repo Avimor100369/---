@@ -1394,7 +1394,7 @@ async function setSavedFlag(r, on) {
 const savedInfo = r => !isSaved(r) ? '' : [r.exported_by ? 'ע"י ' + r.exported_by : '', r.exported_at ? new Date(r.exported_at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join(' · ');
 function ncText(g) { return g ? `${(+g.latitude).toFixed(6)}, ${(+g.longitude).toFixed(6)}` : ''; }
 function copyNC(t) { navigator.clipboard.writeText(t).then(() => showToast('הנ.צ הועתק: ' + t)).catch(() => { prompt('העתק נ.צ:', t); }); }
-const UNIT_WORD = '(גוב|גובים|עמוד|עמודים|פילר|פילרים|manhole|pole)';
+const UNIT_WORD = '(גוב|גובים|עמוד|עמודים|פילר|פילרים|פעמון|פעמונים|manhole|pole)';
 const UNIT_NUM_RE = new RegExp("((מס['׳]?|מספר|num|no\\.?|#)\\s*" + UNIT_WORD + ")|(" + UNIT_WORD + "\\s*(מס['׳]?|מספר|num|no\\.?|#))", 'i');
 const UNIT_EXACT_RE = new RegExp('^\\s*' + UNIT_WORD + '\\s*$', 'i');
 const unitKeyOk = k => UNIT_NUM_RE.test(k) || UNIT_EXACT_RE.test(k);
@@ -1405,7 +1405,7 @@ function unitOf(r, p) {
     if (val == null || typeof val === 'object') return;
     const v = String(val).trim();
     if (!v || v === '—') return;
-    const kind = /פילר/.test(key) ? 'פילר' : /עמוד|pole/i.test(key) ? 'עמוד' : 'גוב';
+    const kind = /פעמון/.test(key) ? 'פעמון' : /פילר/.test(key) ? 'פילר' : /עמוד|pole/i.test(key) ? 'עמוד' : 'גוב';
     if (!found.some(f => f.kind === kind)) found.push({ kind, num: v });
   };
   if (p) for (const k of Object.keys(p)) if (k !== 'url' && k !== 'category' && unitKeyOk(k)) add(k, p[k]);
@@ -3279,6 +3279,7 @@ function wtRow(r) {
     const ext = get(/^מיקום חיצוני$/);
     if (ext === 'עמוד') locs.push(('עמוד ' + get(/^מספר עמוד$/)).trim());
     else if (ext === 'פילר') locs.push(('פילר ' + get(/^מספר פילר$/)).trim());
+    else if (ext === 'פעמון') locs.push(('פעמון ' + get(/^מספר פעמון$/)).trim());
     else if (ext === 'אחר') locs.push('אחר: ' + get(/^פירוט$/));
     else if (ext) locs.push(ext);
   }
