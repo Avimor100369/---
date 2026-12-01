@@ -3371,11 +3371,14 @@ function buildMonthlyWorkbook(month, scope) {
   A.names.forEach(n => {
     const o = A.cons.get(n); let nm = String(n).replace(/[\\\/\?\*\[\]:]/g, '').trim().slice(0, 27) || 'קבלן'; let u = nm, k = 2; while (used.has(u)) u = nm + ' ' + (k++); used.add(u);
     const rows = [...o.rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.report_id).localeCompare(String(b.report_id)));
-    const data = rows.map(r => { const g = gpsOf(r), un = unitOf(r, null); return [dmy(r.date), r.report_id || '', r.company || '', r.project || '', r.city || '', r.address || '', un ? un.text : '', r.approval_status === 'approved' ? 'אושר' : r.approval_status === 'rejected' ? 'לא אושר' : 'ממתין', mLines(r).map(([k2, v]) => `${k2}: ${joinV(v)}`).join(' · '), g ? { v: 'פתח במפה', l: `https://www.google.com/maps?q=${g.latitude},${g.longitude}` } : '']; });
-    const L = 4 + data.length;
+    // פירוט העבודה פרוס לעמודות (כמו בטבלת העבודות) במקום עמודה אחת של טקסט
+    const QH = WT_Q.map(c => WT_HEAD[c]), Q0 = 9;   // עמודות הכמות מתחילות בעמודה J
+    const data = rows.map(r => { const g = gpsOf(r), w = wtRow(r); return [dmy(r.date), r.report_id || '', r.company || '', r.project || '', r.city || '', r.address || '', w[3], w[7], r.approval_status === 'approved' ? 'אושר' : r.approval_status === 'rejected' ? 'לא אושר' : 'ממתין', ...WT_Q.map(c => w[c]), w[WT_NOTE], g ? { v: 'פתח במפה', l: `https://www.google.com/maps?q=${g.latitude},${g.longitude}` } : '']; });
+    const L = 4 + data.length, NQ = WT_Q.length;
+    const tot = ['סה״כ דיווחים', { v: data.length, f: `COUNTA(B5:B${L})` }, '', '', '', '', '', '', '', ...WT_Q.map((c, k) => ({ v: data.reduce((a, r) => a + (+r[Q0 + k] || 0), 0), f: data.length ? `SUM(${col(Q0 + k)}5:${col(Q0 + k)}${L})` : undefined })), '', ''];
     XLSX.utils.book_append_sheet(wb, mSheet(`${n} – ${ML}`, `${o.n} דיווחים · ✓ ${o.a} אושרו · ⏳ ${o.p} ממתינים · ✕ ${o.x} לא אושרו · ${o.days.size} ימי פעילות · ${stamp}`,
-      ['תאריך', 'מזהה דיווח', 'חברה', 'פרויקט / אתר', 'עיר', 'כתובת', 'גוב / עמוד', 'סטטוס', 'פירוט עבודה', 'ניווט'], data, [13, 18, 14, 24, 14, 26, 13, 12, 60, 13],
-      { total: ['סה״כ דיווחים', { v: data.length, f: `COUNTA(B5:B${L})` }, '', '', '', '', '', '', '', ''], cellFill: (i, c, v) => c === 7 ? (v === 'אושר' ? ['D1FAE5', '065F46'] : v === 'לא אושר' ? ['FEE2E2', '991B1B'] : ['FEF3C7', '92400E']) : null }), u);
+      ['תאריך', 'מזהה דיווח', 'חברה', 'פרויקט / מפה', 'עיר', 'כתובת', 'סוג עבודה', 'מיקום קלוז׳ר/ארונית', 'סטטוס', ...QH, 'הערות', 'ניווט'], data, [12, 18, 11, 22, 14, 24, 20, 24, 11, ...WT_Q.map(() => 10), 40, 12],
+      { numCols: WT_Q.map((_, k) => Q0 + k), total: tot, cellFill: (i, c, v) => c === 8 ? (v === 'אושר' ? ['D1FAE5', '065F46'] : v === 'לא אושר' ? ['FEE2E2', '991B1B'] : ['FEF3C7', '92400E']) : null }), u);
   });
   // 5. פירוט מלא – שורה לכל דיווח
   if (A.rows.length) { try { const full = buildWorkbook([...A.rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))), `פירוט דיווחים – ${ML}`, `${scopeTxt} · ${stamp}`); XLSX.utils.book_append_sheet(wb, full.Sheets['דיווחים'], 'פירוט דיווחים'); } catch (e) { console.error(e); } }
