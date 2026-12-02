@@ -1423,6 +1423,27 @@ function photoName(r, p) {
 }
 function linesOf(r) { const dt = parseJ(r.details); return dt && Array.isArray(dt.lines) ? dt.lines.filter(Array.isArray) : []; }
 function photosOf(r) { const p = parseJ(r.photos); return Array.isArray(p) ? p.filter(x => x && x.url) : []; }
+/* ===== בקרת איכות דיווח: כפול אפשרי, מיקום לא מאומת, תמונות שלא צולמו בתאריך הביצוע ===== */
+function detOf(r) { const dt = parseJ(r.details); return dt && typeof dt === 'object' ? dt : {}; }
+const gpsUnver = r => { const g = gpsOf(r); return !!(g && g.source === 'save'); };
+const oldPhotosOf = r => { const c = detOf(r).pchk; return c && Array.isArray(c.old) ? c.old : []; };
+let _dupC = { src: null, len: -1, map: null };
+function dupMap() {
+  if (_dupC.src === reports && _dupC.len === reports.length) return _dupC.map;
+  const byKey = new Map(), map = new Map();
+  reports.forEach(r => { const k = detOf(r).dupk; if (Array.isArray(k)) k.forEach(x => { if (!byKey.has(x)) byKey.set(x, []); byKey.get(x).push(r.report_id); }); });
+  byKey.forEach(ids => { const u = [...new Set(ids)]; if (u.length > 1) u.forEach(id => { if (!map.has(id)) map.set(id, new Set()); u.forEach(o => { if (o !== id) map.get(id).add(o); }); }); });
+  _dupC = { src: reports, len: reports.length, map };
+  return map;
+}
+const dupsOf = r => [...(dupMap().get(r.report_id) || [])];
+const gpsSrcLbl = g => !g ? '' : g.source === 'camera' ? 'מיקום מהצילום בשטח' : g.source === 'exif' ? 'מיקום מתוך התמונה' : g.source === 'save' ? 'מיקום ברגע השמירה – לא מאומת' : 'GPS מאומת';
+function qaBadges(r) {
+  const d = dupsOf(r).length, o = oldPhotosOf(r).length;
+  return (d ? `<span class="badge" style="background:rgba(220,38,38,.12);color:var(--bad,#dc2626)" title="ייתכן שהעבודה דווחה פעמיים">⚠️ כפול אפשרי</span>` : '')
+    + (gpsUnver(r) ? `<span class="badge" style="background:rgba(217,119,6,.14);color:#b45309" title="המיקום נלקח ברגע השמירה ולא בצילום בשטח">📍 מיקום לא מאומת</span>` : '')
+    + (o ? `<span class="badge" style="background:rgba(217,119,6,.14);color:#b45309" title="תמונות שלא צולמו בתאריך הביצוע">📷 ${o} תמונות ישנות</span>` : '');
+}
 const today = () => new Date().toISOString().slice(0, 10);
 
 function filtered() { return reports.filter(matchF); }
@@ -1917,6 +1938,7 @@ async function renderTodo() {
   const crows = [...names].map(n => ({ n, d: last.get(n), a: last.has(n) ? ageD(last.get(n)) : null })).sort((x, y) => (y.a === null ? 9999 : y.a) - (x.a === null ? 9999 : x.a));
   const recent = reports.filter(r => { const d = pDate(r.date); return d && ageD(d) <= 30; });
   const noGps = recent.filter(r => !gpsOf(r)), noPh = recent.filter(r => !photosOf(r).length);
+  const qDup = recent.filter(r => dupsOf(r).length && !r.approval_status), qUnv = recent.filter(gpsUnver), qOld = recent.filter(r => oldPhotosOf(r).length);
   const card = (t, body, c) => `<div style="background:var(--card);border:1px solid ${c || 'var(--line)'};border-radius:var(--radius);padding:16px;margin-bottom:14px;box-shadow:var(--shadow-sm)"><b>${t}</b>${body}</div>`;
   const line = (inner, attrs) => `<div ${attrs || ''} style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)">${inner}</div>`;
   const ageTxt = a => a === null ? 'אין דיווחים' : a <= 0 ? 'דיווח היום' : a === 1 ? 'אתמול' : 'לפני ' + a + ' ימים';
@@ -1927,11 +1949,15 @@ async function renderTodo() {
     card('🔔 מה דורש טיפול עכשיו',
       line(`<span>⏳ דיווחים ממתינים לאישור</span><b>${pend.length}</b><span style="margin-inline-start:auto">${pend.length ? '<button class="btn sm pri" id="td-p">הצג</button>' : '<span style="color:var(--ok,#16a34a)">✓ הכול מטופל</span>'}</span>`)
       + (userRole === 'admin' ? line(`<span>🔑 בקשות איפוס סיסמה</span><b>${reqN}</b><span style="margin-inline-start:auto">${reqN ? '<button class="btn sm pri" id="td-r">פתח</button>' : '<span style="color:var(--ok,#16a34a)">✓ אין</span>'}</span>`) : '')
-      + line(`<span>📍 דיווחים ללא GPS (30 יום)</span><b>${noGps.length}</b>`) + line(`<span>📷 דיווחים ללא תמונות (30 יום)</span><b>${noPh.length}</b>`), (pend.length || reqN) ? 'var(--warn)' : '')
+      + line(`<span>📍 דיווחים ללא GPS (30 יום)</span><b>${noGps.length}</b>`) + line(`<span>📷 דיווחים ללא תמונות (30 יום)</span><b>${noPh.length}</b>`)
+      + line(`<span>⚠️ כפולים אפשריים שממתינים לאישור</span><b>${qDup.length}</b>`) + line(`<span>📍 מיקום לא מאומת (30 יום)</span><b>${qUnv.length}</b>`) + line(`<span>🕓 תמונות שלא צולמו בתאריך הביצוע (30 יום)</span><b>${qOld.length}</b>`), (pend.length || reqN || qDup.length) ? 'var(--warn)' : '')
     + card('👷 מתי כל קבלן דיווח לאחרונה', (crows.length ? crows.map(c => line(`<span style="font-weight:600;min-width:120px">${esc(c.n)}</span><span style="color:${ageCol(c.a)};font-weight:600">${ageTxt(c.a)}</span><span style="color:var(--mut);font-size:12px">${c.d ? c.d.toLocaleDateString('he-IL') : ''}</span><span style="margin-inline-start:auto"><button class="btn sm" data-tc="${esc(c.n)}">הצג דיווחים</button></span>`)).join('') : '<div style="color:var(--mut);margin-top:8px">אין קבלנים להצגה</div>')
       + '<small style="color:var(--mut);display:block;margin-top:8px">באדום: 3 ימים ומעלה בלי דיווח (סופי שבוע נספרים).</small>')
     + (noGps.length ? card('📍 ללא GPS – 30 הימים האחרונים', sample(noGps)) : '')
-    + (noPh.length ? card('📷 ללא תמונות – 30 הימים האחרונים', sample(noPh)) : '');
+    + (noPh.length ? card('📷 ללא תמונות – 30 הימים האחרונים', sample(noPh)) : '')
+    + (qDup.length ? card('⚠️ כפולים אפשריים – אותו מספר ואותו סוג עבודה', sample(qDup), 'var(--bad,#dc2626)') : '')
+    + (qUnv.length ? card('📍 מיקום לא מאומת – 30 הימים האחרונים', sample(qUnv)) : '')
+    + (qOld.length ? card('🕓 תמונות שלא צולמו בתאריך הביצוע – 30 הימים האחרונים', sample(qOld)) : '');
   const g = id => document.getElementById(id);
   if (g('td-p')) g('td-p').onclick = () => goList({ st: 'pending' });
   if (g('td-r')) g('td-r').onclick = () => { view = 'users'; refresh(); };
@@ -2504,7 +2530,8 @@ function renderList(rows) {
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${linesCount ? `<span class="badge lines-cnt">${ic('wrench')} ${linesCount} סעיפים</span>` : ''}
               ${phCount ? `<span class="badge ph-cnt">${ic('camera')} ${phCount}</span>` : ''}
-              ${gpsOf(r) ? `<span class="badge gps">${ic('pin')} GPS</span>` : ''}
+              ${gpsOf(r) && !gpsUnver(r) ? `<span class="badge gps">${ic('pin')} GPS</span>` : ''}
+              ${qaBadges(r)}
             </div>
           </div>
         </div>
@@ -3521,6 +3548,14 @@ async function openDetail(id) {
   const gps = gpsOf(r);
   const mapUrl = gps ? `https://www.google.com/maps?q=${gps.latitude},${gps.longitude}` : '';
 
+  const qDups = dupsOf(r), qOld = oldPhotosOf(r);
+  const qaBox = (qDups.length || qOld.length || gpsUnver(r)) ? `
+    <div class="meta-box" style="grid-column:1/-1;border-color:var(--warn,#d97706)">
+      <div class="lbl">🔎 בקרת איכות – לבדוק לפני אישור</div>
+      ${qDups.length ? `<div style="margin-top:6px">⚠️ <b>כפול אפשרי:</b> אותו מספר ואותו סוג עבודה דווחו גם ב- ${qDups.map(o => `<button type="button" class="btn sm" style="direction:ltr" onclick="openDetail('${esc(o)}')">#${esc(o)}</button>`).join(' ')}</div>` : ''}
+      ${gpsUnver(r) ? `<div style="margin-top:6px">📍 <b>מיקום לא מאומת:</b> הנ.צ נלקח ברגע השמירה ולא בזמן הצילום, ייתכן שהוא לא מיקום העבודה.</div>` : ''}
+      ${qOld.length ? `<div style="margin-top:6px">📷 <b>תמונות שלא צולמו בתאריך הביצוע:</b> ${qOld.map(esc).join(' · ')}</div>` : ''}
+    </div>` : '';
   const apprBox = `
     <div class="meta-box" style="grid-column:1/-1">
       <div class="lbl">סטטוס אישור</div>
@@ -3534,8 +3569,8 @@ async function openDetail(id) {
       <div class="val">${fmt(k, r[k])}</div>
     </div>
   `).join('') + (gps ? `
-    <div class="meta-box" style="border-color:var(--ok);grid-column:1/-1">
-      <div class="lbl">🧭 נ.צ – נקודת ציון (GPS מאומת)</div>
+    <div class="meta-box" style="border-color:${gpsUnver(r) ? 'var(--warn,#d97706)' : 'var(--ok)'};grid-column:1/-1">
+      <div class="lbl">🧭 נ.צ – נקודת ציון (${esc(gpsSrcLbl(gps))})</div>
       <div class="val"><span class="nc-chip" style="font-size:15px">${esc(ncText(gps))}</span></div>
       <div class="nc-actions">
         <button type="button" onclick="copyNC('${esc(ncText(gps))}')">📋 העתק נ.צ</button>
@@ -3543,7 +3578,7 @@ async function openDetail(id) {
         <a href="https://waze.com/ul?ll=${gps.latitude},${gps.longitude}&navigate=yes" target="_blank" rel="noopener">🚗 Waze ↗</a>
       </div>
     </div>
-  ` : '') + apprBox;
+  ` : '') + qaBox + apprBox;
 
   const workTableHtml = lines.length ? `
     <div class="detail-section">
