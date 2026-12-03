@@ -3570,11 +3570,16 @@ function buildMonthlyWorkbook(month, scope) {
   const t1 = ['סה״כ', ...[1, 2, 3, 4].map(c => ({ v: s1.reduce((a, r) => a + r[c], 0), f: s1.length ? `SUM(${col(c)}5:${col(c)}${L1})` : undefined })), { v: A.rows.length ? nA / A.rows.length : 0, f: `IF(B${L1 + 1}=0,0,C${L1 + 1}/B${L1 + 1})` }, days, cities, projs];
   XLSX.utils.book_append_sheet(wb, mSheet(`סיכום חודשי – ${ML}`, `${A.rows.length} דיווחים · ✓ ${nA} אושרו · ⏳ ${A.rows.length - nA - nX} ממתינים · ✕ ${nX} לא אושרו · ${A.names.length} קבלנים · ${scopeTxt} · ${stamp}`,
     ['קבלן', 'דיווחים', 'אושרו', 'ממתינים', 'לא אושרו', '% אישור', 'ימי פעילות', 'ערים', 'פרויקטים'], s1, [28, 12, 12, 12, 12, 12, 13, 10, 12], { numCols: [1, 2, 3, 4, 6, 7, 8], pctCols: [5], total: t1, cellFill: (i, c, v, row) => c === 5 && typeof v === 'number' ? (v >= 0.9 ? ['D1FAE5', '065F46'] : v >= 0.5 ? ['FEF3C7', '92400E'] : ['FEE2E2', '991B1B']) : null }), 'סיכום חודשי');
-  // 2. כמויות לפי קבלן
-  if (A.items.length) {
-    const nc = A.names.length, s2 = A.items.map(([k, t], i) => { const R = 5 + i; return [k, t.kind === 'sum' ? 'כמות' : 'מופעים', ...A.names.map(n => t.per.get(n) || ''), { v: [...t.per.values()].reduce((a, b) => a + b, 0), f: `SUM(${col(2)}${R}:${col(1 + nc)}${R})` }]; });
-    XLSX.utils.book_append_sheet(wb, mSheet(`כמויות לפי קבלן – ${ML}`, `סכום כמויות לפי סעיף עבודה, ואצל סעיפי בחירה – מספר המופעים · ${scopeTxt} · ${stamp}`,
-      ['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], s2, [38, 11, ...A.names.map(() => 14), 14], { numCols: [...A.names.map((_, i) => 2 + i), 2 + nc] }), 'כמויות לפי קבלן');
+  // 2. כמויות לפי קבלן – אותם סעיפי חיוב ואותו חישוב כמו טבלת העבודות (wtRow)
+  {
+    const nc = A.names.length, per = WT_Q.map(() => new Map());
+    A.rows.forEach(r => { const w = wtRow(r), c = r.contractor_name || 'ללא קבלן'; WT_Q.forEach((ci, i) => { const v = +w[ci] || 0; if (v) per[i].set(c, (per[i].get(c) || 0) + v); }); });
+    const used = WT_Q.map((ci, i) => i).filter(i => per[i].size);
+    if (used.length) {
+      const s2 = used.map((i, k) => { const R = 5 + k; return [WT_HEAD[WT_Q[i]], ...A.names.map(n => per[i].get(n) || ''), { v: [...per[i].values()].reduce((x, y) => x + y, 0), f: `SUM(${col(1)}${R}:${col(nc)}${R})` }]; });
+      XLSX.utils.book_append_sheet(wb, mSheet(`כמויות לפי קבלן – ${ML}`, `סעיפי חיוב – אותו חישוב כמו טבלת העבודות · ${scopeTxt} · ${stamp}`,
+        ['סעיף עבודה', ...A.names, 'סה״כ'], s2, [30, ...A.names.map(() => 14), 14], { numCols: [...A.names.map((_, i) => 1 + i), 1 + nc] }), 'כמויות לפי קבלן');
+    }
   }
   // 3. פעילות יומית
   const [Y, Mo] = month.split('-').map(Number), dim = new Date(Y, Mo, 0).getDate(), WD = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'], nc3 = A.names.length;
