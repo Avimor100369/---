@@ -1678,11 +1678,13 @@ async function downloadFilteredZip(rows) {
   try {
     const zip = new JSZip();
     let okCount = 0;
-    await signUrls(items.map(i => i.url));
-    for (const item of items) {
+    items.forEach(i => signCache.delete(i.url));
+    await signUrls(items.map(i => i.url), 3 * 3600);   // ZIP גדול לוקח זמן – קישורים ל-3 שעות
+    let done = 0;
+    const one = async item => {
       try {
         const res = await fetch(su(item.url));
-        if (!res.ok) continue;
+        if (!res.ok) throw new Error('http ' + res.status);
         const blob = await res.blob();
         const ext = (blob.type && blob.type.includes('png')) ? 'png' : 'jpg';
         const folderPath = `${item.company}/${item.project}/${item.category}`;
@@ -1690,7 +1692,12 @@ async function downloadFilteredZip(rows) {
         zip.folder(folderPath).file(fileName, blob);
         okCount++;
       } catch (e) {}
-    }
+      done++;
+      if (btn && done % 20 === 0) btn.textContent = `⏳ ${done}/${items.length} תמונות...`;
+    };
+    // 6 הורדות במקביל – הרבה יותר מהר מאחת-אחת
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => { while (next < items.length) await one(items[next++]); }));
 
     if (!okCount) {
       showToast('לא ניתן היה להוריד את התמונות מהשרת');

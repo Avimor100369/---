@@ -2,7 +2,7 @@
    הרצה: node tests/billing-check.js [נתיב לקובץ האפליקציה] */
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const APP = process.argv[2] || path.join(__dirname, '../../avi/index-new.html');
-const DASH = path.join(__dirname, '../index-new.html');
+const DASH = process.env.DASH || path.join(__dirname, '../index-new.html');
 const app = fs.readFileSync(APP, 'utf8'), dash = fs.readFileSync(DASH, 'utf8');
 const cut = (src, from, toFn) => { const a = src.indexOf(from); if (a < 0) throw new Error('missing ' + from); return src.slice(a, toFn(src, a)); };
 const lineEnd = (s, a) => s.indexOf('\n', a);

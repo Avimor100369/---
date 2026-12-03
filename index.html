@@ -1208,6 +1208,57 @@ async function needLibs() {
 }
 addEventListener('load', () => setTimeout(() => loadLibs().catch(() => {}), 2000));
 
+/* ===== קישורים זמניים לתמונות =====
+   כל תמונה מוצגת דרך קישור חתום שתקף לזמן מוגבל. עובד גם כשתיקיית התמונות ציבורית,
+   ולכן אפשר להפוך אותה לפרטית בלי לשבור את האתר. אם החתימה נכשלת – משתמשים בקישור הרגיל. */
+const SIGN_TTL = 3600, SIGN_TTL_SHARE = 7 * 24 * 3600;
+const signCache = new Map();   // קישור מקורי -> { u: קישור חתום, exp }
+function pubPath(u) {
+  const m = /\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/([^?#]+)/.exec(String(u || ''));
+  if (!m || m[1] !== BUCKET) return null;
+  try { return decodeURIComponent(m[2]); } catch (e) { return m[2]; }
+}
+function su(u) { const c = signCache.get(u); return c && c.exp > Date.now() + 30000 ? c.u : u; }
+async function signUrls(urls, ttl = SIGN_TTL) {
+  const now = Date.now();
+  const need = [...new Set((urls || []).filter(Boolean))].filter(u => { const c = signCache.get(u); return pubPath(u) && !(c && c.exp > now + 120000); });
+  for (let i = 0; i < need.length; i += 200) {
+    const chunk = need.slice(i, i + 200);
+    try {
+      const r = await api(`${SB}/storage/v1/object/sign/${BUCKET}`, { method: 'POST', body: JSON.stringify({ expiresIn: ttl, paths: chunk.map(pubPath) }) });
+      const arr = r.ok ? await r.json() : [];
+      chunk.forEach((u, k) => {
+        const it = Array.isArray(arr) ? arr[k] : null, rel = it && (it.signedURL || it.signedUrl);
+        // נכשל (למשל אין עדיין הרשאה) – נשארים עם הקישור הרגיל, ולא מנסים שוב בכל רגע
+        signCache.set(u, rel ? { u: (/^https?:/.test(rel) ? rel : SB + '/storage/v1' + rel), exp: now + ttl * 1000 } : { u, exp: now + 5 * 60000 });
+      });
+    } catch (e) { chunk.forEach(u => signCache.set(u, { u, exp: now + 60000 })); }
+  }
+}
+// קישור לשיתוף (7 ימים) – בלי לדרוס את הקישור הקצר שבתצוגה
+async function signOne(u, ttl) {
+  if (!pubPath(u)) return u;
+  if (!ttl) { await signUrls([u]); return su(u); }
+  const keep = signCache.get(u); signCache.delete(u);
+  await signUrls([u], ttl);
+  const got = su(u);
+  if (keep) signCache.set(u, keep);
+  return got;
+}
+// תמונות שמוצגות בדף (גלריה / חלון דיווח): מוחלפות לקישור חתום ברגע שהן מופיעות
+const hydrateImgs = (() => {
+  let t = null;
+  const run = async () => {
+    t = null;
+    const imgs = [...document.querySelectorAll('img[data-pub]')];
+    if (!imgs.length) return;
+    await signUrls(imgs.map(i => i.dataset.pub));
+    imgs.forEach(i => { const v = su(i.dataset.pub); if (i.getAttribute('src') !== v) i.src = v; });
+  };
+  return () => { if (!t) t = setTimeout(run, 30); };
+})();
+try { new MutationObserver(m => { if (m.some(x => x.addedNodes.length)) hydrateImgs(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+
 async function api(url, opts = {}, retry = true) {
   const r = await fetch(url, {
     ...opts,
@@ -1531,13 +1582,15 @@ function openLightbox(url, title = 'תמונת דיווח') {
   currentLbUrl = url;
   currentLbTitle = title;
   $('#lb-cap').textContent = title;
-  $('#lb-img').src = url;
+  $('#lb-img').src = su(url);
   $('#lightbox').classList.add('open');
+  signUrls([url]).then(() => { if (currentLbUrl === url) $('#lb-img').src = su(url); });
 }
 $('#lb-close').onclick = () => $('#lightbox').classList.remove('open');
 $('#lightbox').onclick = e => { if (e.target.id === 'lightbox') $('#lightbox').classList.remove('open'); };
 
 async function sharePhoto(url, title = 'תיעוד עבודה') {
+  url = await signOne(url, SIGN_TTL_SHARE);
   try {
     if (navigator.share) {
       try {
@@ -1558,13 +1611,16 @@ async function sharePhoto(url, title = 'תיעוד עבודה') {
   copyPhotoLink(url);
 }
 
-function copyPhotoLink(url) {
-  navigator.clipboard.writeText(url).then(() => showToast('הקישור לתמונה הועתק! ניתן להדביק בוואטסאפ או במייל')).catch(() => {
+async function copyPhotoLink(url) {
+  const signed = await signOne(url, SIGN_TTL_SHARE), temp = signed !== url;
+  url = signed;
+  navigator.clipboard.writeText(url).then(() => showToast(temp ? 'הקישור הועתק – תקף ל-7 ימים' : 'הקישור לתמונה הועתק! ניתן להדביק בוואטסאפ או במייל')).catch(() => {
     prompt('העתק את הקישור לתמונה:', url);
   });
 }
 
 async function downloadPhoto(url, filename = 'photo.jpg') {
+  url = await signOne(url);
   try {
     const r = await fetch(url);
     const b = await r.blob();
@@ -1615,10 +1671,13 @@ async function downloadFilteredZip(rows) {
   try {
     const zip = new JSZip();
     let okCount = 0;
-    for (const item of items) {
+    items.forEach(i => signCache.delete(i.url));
+    await signUrls(items.map(i => i.url), 3 * 3600);   // ZIP גדול לוקח זמן – קישורים ל-3 שעות
+    let done = 0;
+    const one = async item => {
       try {
-        const res = await fetch(item.url);
-        if (!res.ok) continue;
+        const res = await fetch(su(item.url));
+        if (!res.ok) throw new Error('http ' + res.status);
         const blob = await res.blob();
         const ext = (blob.type && blob.type.includes('png')) ? 'png' : 'jpg';
         const folderPath = `${item.company}/${item.project}/${item.category}`;
@@ -1626,7 +1685,12 @@ async function downloadFilteredZip(rows) {
         zip.folder(folderPath).file(fileName, blob);
         okCount++;
       } catch (e) {}
-    }
+      done++;
+      if (btn && done % 20 === 0) btn.textContent = `⏳ ${done}/${items.length} תמונות...`;
+    };
+    // 6 הורדות במקביל – הרבה יותר מהר מאחת-אחת
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => { while (next < items.length) await one(items[next++]); }));
 
     if (!okCount) {
       showToast('לא ניתן היה להוריד את התמונות מהשרת');
@@ -2393,7 +2457,7 @@ function metaKeysOf(r) {
 var pdfTdStyle = 'direction:ltr;text-align:right;unicode-bidi:plaintext';
 var pdfTd = (k, v) => (k === 'date' || k === 'created_at' || k === 'updated_at') && v ? `<td style="${pdfTdStyle}">${k === 'date' ? esc(dmy(v)) : esc(fdt(new Date(v)))}</td>` : `<td>${fmt(k, v)}</td>`;
 var pdfTdV = v => /^\s*\d{4}-\d{2}-\d{2}\s*$/.test(String(Array.isArray(v) ? v.join(', ') : v)) ? `<td style="${pdfTdStyle}">${esc(valFmt(v))}</td>` : `<td>${esc(valFmt(v))}</td>`;
-function buildReportSheet(r, items, srcOf = u => u) {
+function buildReportSheet(r, items, srcOf = u => su(u)) {
   const keys = metaKeysOf(r), lines = linesOf(r), gps = gpsOf(r);
   return `
       <div class="p first">
@@ -2424,10 +2488,11 @@ async function buildPdfBlob(r) {
     const libs = loadPdfLibs();
     let items = (Array.isArray(parseJ(r.photos)) ? parseJ(r.photos) : []).filter(x => x && x.url).map(x => ({ cat: photoName(r, x), url: x.url }));
     if (!items.length) { const nm = await listPhotos(id); items = nm.map(n => ({ cat: '', url: photoUrl(id, n) })); }
+    await signUrls(items.map(i => i.url));
     const urlMap = {};
     await Promise.all([libs, ...items.map(async i => {
       try {
-        const blob = await (await fetch(i.url)).blob();
+        const blob = await (await fetch(su(i.url))).blob();
         urlMap[i.url] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
       } catch (e) { /* נשאר קישור */ }
     })]);
@@ -2723,7 +2788,7 @@ function renderHubPhotoCard(i) {
   const safeTitle = `${i.company} | ${i.project} - ${i.label || i.category}`;
   return `
     <div class="photo-card">
-      <img loading="lazy" src="${esc(i.url)}" onclick="openLightbox('${esc(i.url)}', '${esc(safeTitle)}')">
+      <img loading="lazy" data-pub="${esc(i.url)}" src="${esc(su(i.url))}" onclick="openLightbox('${esc(i.url)}', '${esc(safeTitle)}')">
       <div class="hub-photo-meta" title="${esc(safeTitle)} | ${esc(i.contractor)} (${esc(i.date)})">
         <b>${esc(i.label || i.category)}</b> · ${esc(i.date)}
       </div>
@@ -3364,7 +3429,53 @@ var WT_PNL = ['12', '48', '144', '288'];   // גדלי פנל עם עמודה מ
 var WT_Q = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 var WT_NOTE = 20;
 var wtApproved = rows => rows.filter(r => r.approval_status === 'approved');   // בטבלת העבודות – רק דיווחים שאושרו   // עמודות כמות
-function wtRow(r) {
+/* חישוב החיוב – מקור אחד לטבלת העבודות, לסיכום החודשי המקוצר, לגיליונות הקבלנים ולאקסל.
+   דיווח חדש (שנשלח עם details.raw) מחושב מהנתונים עצמם – לא תלוי בניסוח הכותרות.
+   דיווח ישן (בלי raw) מחושב כמו קודם מהטקסט. */
+function rawOf(r) { const dt = parseJ(r.details); const d = dt && dt.raw; return d && typeof d === 'object' && +d.v >= 2 ? d : null; }
+function wtRow(r) { const d = rawOf(r); if (d) { try { return wtRowRaw(r, d); } catch (e) { console.warn('raw', e); } } return wtRowText(r); }
+function wtRowRaw(r, d) {
+  const S = k => d[k] == null ? '' : String(d[k]).trim();
+  const wk = S('wk') === 'הפעלות' ? 'הפעלה בלבד' : S('wk'), sub = S('sub'), ks = S('ks');
+  const type = wk === 'תחזוקה' && sub ? 'תחזוקה – ' + sub : (wk === 'הקמות' || wk === 'לקוח עסקי') && ks ? wk + ' – ' + ks : wk;
+  const locs = [];
+  const loc = S('loc');
+  if (loc === 'אחר') locs.push('אחר: ' + S('locO'));
+  else if (loc) locs.push((loc + ' ' + S('locNum')).trim());
+  const cl = S('cl') || S('fcl');
+  if (cl === 'פנימי') locs.push(S('it') || 'פנימי');
+  else if (cl === 'חיצוני') {
+    const ext = S('ext') || S('fext'), pole = S('extNum') || S('fPole'), oth = S('extO') || S('fextO');
+    if (ext === 'עמוד') locs.push(('עמוד ' + pole).trim());
+    else if (ext === 'פילר') locs.push(('פילר ' + S('extPil')).trim());
+    else if (ext === 'פעמון') locs.push(('פעמון ' + S('extBell')).trim());
+    else if (ext === 'אחר') locs.push('אחר: ' + oth);
+    else if (ext) locs.push(ext);
+  }
+  let ct = S('ct'); ct = ({ 'קטן': 'התקנת קלוז׳ר קטן', 'בינוני': 'התקנת קלוז׳ר בינוני', 'גדול': 'התקנת קלוז׳ר גדול' })[ct] || ct;
+  // "כמות היתוכים בקלוז׳ר" קיימת רק בשלבי הקלוז׳ר (בארונית אותו מפתח fus הוא היתוכי ארונית – לא נספר כאן)
+  const isCl = ((wk === 'הקמות' || wk === 'לקוח עסקי') && ks === 'קלוז׳ר') || wk === 'ציר הזנה' || (wk === 'תחזוקה' && sub === 'העתקות');
+  const fus = isCl ? (Number(S('fus')) || 0) : 0;
+  let small = /קטן/.test(ct) ? 1 : 0, med = /בינוני/.test(ct) ? 1 : 0, big = /גדול/.test(ct) ? 1 : 0, open = ct === 'פתיחה סגירה' ? 1 : 0, fusion = 0;
+  if (wk === 'ציר הזנה') fusion += fus;
+  else if (open && fus > 12) fusion += fus - 12;   // פתיחה סגירה: רק מה שמעל 12
+  const num = v => { const m = /\d+/.exec(String(v == null ? '' : v)); return m ? +m[0] : 0; };
+  [...(Array.isArray(d.cls) ? d.cls : []), ...(Array.isArray(d.cls2) ? d.cls2 : [])].forEach(q => {
+    q = q || {}; open++;
+    const n = num(q.fus); if (n > 12) fusion += n - 12;
+    const i = String(q.i == null ? '' : q.i).trim(), no = String(q.n == null ? '' : q.n).trim();
+    if (i && no) locs.push(i + ' ' + no); else if (!i && no) locs.push('קלוז׳ר ' + no);
+  });
+  const acts = Array.isArray(d.acts) ? d.acts : [];
+  const cabWork = ks === 'ארונית' || wk === 'הפעלה בלבד' || (wk === 'תחזוקה' && acts.includes('תיקון בארונית'));
+  const cabIn = cabWork && cl === 'פנימי' ? 1 : 0, cabOut = cabWork && cl === 'חיצוני' ? 1 : 0;
+  let act = ['act', 'aCab', 'aSpl', 'aPig'].filter(k => d[k] === 'כולל הפעלה').length; if (wk === 'הפעלה בלבד' && !act) act = 1;
+  const pnl = S('pnlSize');
+  const notes = [S('notes'), pnl && !WT_PNL.includes(pnl) ? `פנל ${pnl} סיב` : '', S('ctFor') ? 'פתיחה סגירה עבור: ' + S('ctFor') : '', S('it') === 'PPC' && S('units') ? 'יח״ד: ' + S('units') : ''].filter(Boolean).join(' · ');
+  const z = n => n || '';
+  return [dmy(r.date), r.contractor_name || '', r.company || '', type, r.project || '', r.city || '', r.address || '', locs.filter(Boolean).join(' · '), z(small), z(med), z(big), z(open), z(fusion), z(cabIn), z(cabOut), z(act), ...WT_PNL.map(n => z(pnl === n ? 1 : 0)), notes];
+}
+function wtRowText(r) {
   const L = linesOf(r).map(l => [String(l[0] == null ? '' : l[0]).trim(), String(joinV(l[1]) == null ? '' : joinV(l[1])).trim()]);
   const get = re => { const h = L.find(l => re.test(l[0])); return h ? h[1] : ''; };
   const wk0 = get(/^סוג עבודה$/), wk = wk0 === 'הפעלות' ? 'הפעלה בלבד' : wk0, sub = get(/^סוג תחזוקה$/), ks = get(/^מה הוקם\??$/);
@@ -3373,7 +3484,7 @@ function wtRow(r) {
   const locs = [];
   const loc = get(/^גוב(,| או)/);
   if (loc === 'אחר') locs.push('אחר: ' + get(/^פירוט מיקום/));
-  else if (loc) locs.push((loc + ' ' + get(new RegExp('^מספר ' + loc + '$'))).trim());
+  else if (loc) locs.push((loc + ' ' + (get(new RegExp('^מספר ' + loc + '$')) || get(/^מספר קלוז׳ר \(הוט\)$/))).trim());   // ב-HOT הקמות הכותרת היא "מספר קלוז׳ר (הוט)"
   const cl = get(/^מיקום ארונית$/);
   if (cl === 'פנימי') locs.push(get(/^סוג מיקום$/) || 'פנימי');
   else if (cl === 'חיצוני') {
@@ -3653,7 +3764,11 @@ async function openDetail(id) {
       <div class="lbl">${esc(LABELS[k] || k)}</div>
       <div class="val">${fmt(k, r[k])}</div>
     </div>
-  `).join('') + (gps ? `
+  `).join('') + ((rawOf(r) || {}).appv ? `
+    <div class="meta-box">
+      <div class="lbl">גרסת אפליקציה</div>
+      <div class="val" dir="ltr" style="text-align:right">${esc(rawOf(r).appv)}</div>
+    </div>` : '') + (gps ? `
     <div class="meta-box" style="border-color:${gpsUnver(r) ? 'var(--warn,#d97706)' : 'var(--ok)'};grid-column:1/-1">
       <div class="lbl">🧭 נ.צ – נקודת ציון (${esc(gpsSrcLbl(gps))})</div>
       <div class="val"><span class="nc-chip" style="font-size:15px">${esc(ncText(gps))}</span></div>
@@ -3735,6 +3850,7 @@ async function openDetail(id) {
   let items = (Array.isArray(parseJ(r.photos)) ? parseJ(r.photos) : []).filter(x => x && x.url).map(x => ({ cat: photoName(r, x), url: x.url }));
   const names = await listPhotos(id);
   if (!items.length) items = names.map(n => ({ cat: '', url: photoUrl(id, n) }));
+  await signUrls(items.map(i => i.url));
 
   const groups = new Map();
   items.forEach(i => {
@@ -3752,7 +3868,7 @@ async function openDetail(id) {
     <div class="photos-grid">
       ${arr.map(i => `
         <div class="photo-card">
-          <img loading="lazy" src="${esc(i.url)}" onclick="openLightbox('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')">
+          <img loading="lazy" data-pub="${esc(i.url)}" src="${esc(su(i.url))}" onclick="openLightbox('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')">
           <div class="photo-actions">
             <button onclick="openLightbox('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')" title="הגדל תמונה">🔍 הגדל</button>
             <button onclick="sharePhoto('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')" title="שלח בוואטסאפ / שתף">📤 שלח</button>
@@ -3763,7 +3879,7 @@ async function openDetail(id) {
     </div>
   `).join('') : '<div class="empty" style="padding:20px">לא צורפו תמונות לדיווח זה</div>';
 
-  const buildSheet = (srcOf = u => u) => `
+  const buildSheet = (srcOf = u => su(u)) => `
       <div class="p first">
         <div class="pdf-banner">
           <div style="font-size:12px;opacity:0.85;margin-bottom:4px">פורטל ניהול ובקרת שטח • דוח ביצוע רשמי</div>
