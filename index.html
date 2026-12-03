@@ -1342,7 +1342,7 @@ ${esc(SQL_HINT)}</div>`);
 let fCompany = '', fContractor = '', fProject = '', fCity = '', fFrom = '', fTo = '';
 var fStatus = '', fSaved = '';
 var admOpen = false;
-let view = 'list', galleryGroupBy = 'company_project', mapObj = null, mapTok = 0, leafletP = null, mapMode = 'all', cityMaps = [];
+let view = (() => { try { const v = sessionStorage.getItem('dash_view'); sessionStorage.removeItem('dash_view'); return v || 'list'; } catch (e) { return 'list'; } })(), galleryGroupBy = 'company_project', mapObj = null, mapTok = 0, leafletP = null, mapMode = 'all', cityMaps = [];
 
 function parseJ(v) { if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return null; } } return v; }
 function gpsOf(r) { const dt = parseJ(r.details); const g = dt && dt.gps; return g && g.latitude != null && g.longitude != null ? g : null; }
@@ -3883,6 +3883,32 @@ const FULL_MS = 15 * 60 * 1000;
 let _refFp = null, _refTxt = null, _lastFull = 0;
 setInterval(() => { if (Date.now() - lastRefresh >= REFRESH_MS) softRefresh(); paintGreet(); }, 60000);
 setInterval(() => { if (document.visibilityState === 'visible') { checkMsgs(); updateReqBadge(true); } }, 120000);
+
+/* ===== עדכון גרסה אוטומטי: כשעולה גרסה חדשה של האתר – הדף נטען מחדש לבד, רק כשבטוח ===== */
+(function () {
+  const CHECK_MS = 3 * 60 * 1000;
+  let base = null, pending = false;
+  const getSrc = async () => { try { const r = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' }); return r.ok ? await r.text() : null; } catch (e) { return null; } };
+  const safe = () => {
+    if ($('#modal') && $('#modal').classList.contains('open')) return false;                  // חלון דיווח פתוח
+    if (document.querySelector('.dlg-ov, #msg-pop, #lightbox.open')) return false;           // חלון שאלה / הודעה / תמונה פתוח
+    const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.value) return false;   // באמצע הקלדה
+    if (typeof _pdfBusy !== 'undefined' && _pdfBusy) return false;                               // באמצע הכנת קבצים
+    if (typeof sel !== 'undefined' && sel.size) return false;                                    // יש דיווחים מסומנים
+    return true;
+  };
+  const tryReload = () => { if (!pending || !safe()) return; try { sessionStorage.setItem('dash_view', view); } catch (e) {} location.reload(); };
+  const check = async () => {
+    if (pending) { tryReload(); return; }
+    const t = await getSrc(); if (!t) return;
+    if (base === null) { base = t; return; }
+    if (t !== base) { pending = true; tryReload(); }
+  };
+  setTimeout(check, 20000);
+  setInterval(check, CHECK_MS);
+  setInterval(() => { if (pending) tryReload(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+})();
 
 /* ===== הודעות: מסך שליחה (מנהל) + חלון קופץ למקבלים ===== */
 var AUD_LABELS = { all: 'כולם', contractor: 'טכנאי שטח (קבלנים)', staff: 'משתמשי ניהול' };
