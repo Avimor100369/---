@@ -3472,6 +3472,11 @@ function renderMonthly() {
   const tbl = (head, body) => `<div style="overflow-x:auto"><table class="work-table"><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
   const conBody = A.names.map(n => { const o = A.cons.get(n); return `<tr><td>${esc(n)}</td><td><b>${o.n}</b></td><td>${o.a}</td><td>${o.p}</td><td>${o.x}</td><td>${o.n ? Math.round(o.a / o.n * 100) : 0}%</td><td>${o.days.size}</td><td>${o.cities.size}</td></tr>`; }).join('');
   let mHid = []; try { mHid = JSON.parse(localStorage.getItem('m_hidden_items') || '[]'); } catch (e) {}
+  /* תצוגה מקוצרת (ברירת מחדל): רק סעיפי ההתחשבנות – אותם סעיפים כמו בטבלת העבודות. מסך בלבד, האקסל לא משתנה */
+  let mFull = false; try { mFull = localStorage.getItem('m_items_full') === '1'; } catch (e) {}
+  const qPer = WT_Q.map(() => new Map());
+  A.rows.forEach(r => { const row = wtRow(r), c = r.contractor_name || 'ללא קבלן'; WT_Q.forEach((ci, i) => { const v = +row[ci] || 0; if (v) qPer[i].set(c, (qPer[i].get(c) || 0) + v); }); });
+  const shortBody = WT_Q.map((ci, i) => { const tot = [...qPer[i].values()].reduce((a, b) => a + b, 0); return tot ? `<tr><td>${esc(WT_HEAD[ci])}</td>${A.names.map(n => `<td>${qPer[i].get(n) || ''}</td>`).join('')}<td><b>${tot}</b></td></tr>` : ''; }).join('');
   const shownItems = A.items.filter(([k]) => !mHid.includes(k)), hidN = A.items.length - shownItems.length;
   const itemBody = shownItems.map(([k, t]) => `<tr><td><button type="button" class="m-hide" data-k="${esc(k)}" title="הסתר סעיף זה מהמסך (לא משפיע על האקסל)" style="border:0;background:none;color:var(--mut);cursor:pointer;padding:0 0 0 6px;font-size:13px">✕</button>${esc(k)}</td><td>${t.kind === 'sum' ? 'כמות' : 'מופעים'}</td>${A.names.map(n => `<td>${t.per.get(n) || ''}</td>`).join('')}<td><b>${[...t.per.values()].reduce((a, b) => a + b, 0)}</b></td></tr>`).join('');
   $('#list').innerHTML = `
@@ -3484,13 +3489,14 @@ function renderMonthly() {
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${kp('דיווחים', A.rows.length)}${kp('אושרו', nA, 'var(--ok,#16a34a)')}${kp('ממתינים', A.rows.length - nA - nX, 'var(--warn,#d97706)')}${kp('לא אושרו', nX, 'var(--bad,#dc2626)')}${kp('קבלנים', A.names.length)}</div>
     ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>📋 טבלת עבודות – ${esc(monthLabelOf(mSel.month))}</b><small style="color:var(--mut)">רק דיווחים שאושרו · שורה לכל דיווח · גלילה לצדדים</small></div>${wtHtml(A.rows)}</div>
     <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>👷 סיכום לפי קבלן – ${esc(monthLabelOf(mSel.month))}</b>${tbl(['קבלן', 'דיווחים', 'אושרו', 'ממתינים', 'לא אושרו', '% אישור', 'ימי פעילות', 'ערים'], conBody)}</div>
-    ${A.items.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b>🧮 כמויות לפי סעיף וקבלן</b>${hidN ? `<button type="button" class="btn sm" id="m-showall">הצג הכל (${hidN} מוסתרים)</button>` : '<small style="color:var(--mut)">✕ ליד סעיף מסתיר אותו מהמסך בלבד</small>'}</div>${tbl(['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], itemBody)}</div>` : ''}
+    ${A.items.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b>🧮 כמויות לפי סעיף וקבלן${mFull ? ' – פירוט מלא' : ''}</b><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${mFull ? (hidN ? `<button type="button" class="btn sm" id="m-showall">הצג הכל (${hidN} מוסתרים)</button>` : '<small style="color:var(--mut)">✕ ליד סעיף מסתיר אותו מהמסך בלבד</small>') : ''}<button type="button" class="btn sm" id="m-full">${mFull ? 'תצוגה מקוצרת' : 'פירוט מלא של כל הסעיפים'}</button></span></div>${mFull ? tbl(['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], itemBody) : (shortBody ? tbl(['סעיף עבודה', ...A.names, 'סה״כ'], shortBody) : '<div class="msg" style="margin-top:8px">אין כמויות לחודש הזה.</div>')}</div>` : ''}
     <small style="color:var(--mut)">האקסל כולל: טבלת עבודות · סיכום חודשי · כמויות לפי קבלן · פעילות יומית · גיליון נפרד לכל קבלן · פירוט מלא של כל הדיווחים. הסכומים באקסל הם נוסחאות חיות.</small>` : '<div class="err">אין דיווחים בחודש ובמסנן שנבחרו.</div>'}`;
   $('#m-mo').onchange = e => { mSel.month = e.target.value; renderMonthly(); };
   $('#m-sc').onchange = e => { mSel.scope = e.target.value; renderMonthly(); };
   $('#m-x').onclick = exportMonthlyXlsx;
   $('#m-wt').onclick = exportWorkTableXlsx;
   document.querySelectorAll('.m-hide').forEach(b => b.onclick = () => { if (!mHid.includes(b.dataset.k)) mHid.push(b.dataset.k); try { localStorage.setItem('m_hidden_items', JSON.stringify(mHid)); } catch (e) {} renderMonthly(); });
+  if ($('#m-full')) $('#m-full').onclick = () => { try { localStorage.setItem('m_items_full', mFull ? '0' : '1'); } catch (e) {} renderMonthly(); };
   if ($('#m-showall')) $('#m-showall').onclick = () => { try { localStorage.removeItem('m_hidden_items'); } catch (e) {} renderMonthly(); };
 }
 
