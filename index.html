@@ -3152,6 +3152,8 @@ function buildWorkbook(rows, title, subtitle) {
   };
 
   // שדות נוספים (מעבר לבסיס) – נאספים אוטומטית, בלי תמונות
+  // נתונים פנימיים של המערכת (בדיקות תמונות, כפילויות, בקרה, נתוני חיוב) – לא מוצגים באקסל
+  const DT_INTERNAL = ['lines', 'gps', 'pchk', 'dupk', 'qa', 'raw'];
   const baseKeys = ['report_id', 'date', 'company', 'contractor_name', 'project', 'city', 'address'];
   const skip = new Set(['id', 'photos', 'details', 'created_at', 'updated_at', 'exported_at', 'exported_by', 'approval_status', 'approval_note', 'approved_by', 'approved_at', 'lat', 'lon', 'unit_kind', 'unit_number', ...baseKeys]);
   const isPhotoKey = k => /תמונ|photo|image|img|pic/i.test(k);
@@ -3160,7 +3162,7 @@ function buildWorkbook(rows, title, subtitle) {
   rows.forEach(r => {
     Object.keys(r).forEach(k => { if (!skip.has(k) && r[k] != null && r[k] !== '') addExtra(k); });
     const dt = parseJ(r.details);
-    if (dt && typeof dt === 'object') Object.keys(dt).forEach(k => { if (k !== 'lines' && k !== 'gps' && dt[k] != null && dt[k] !== '') addExtra('details.' + k); });
+    if (dt && typeof dt === 'object') Object.keys(dt).forEach(k => { if (!DT_INTERNAL.includes(k) && dt[k] != null && dt[k] !== '') addExtra('details.' + k); });
   });
   const extraVal = (r, k) => { if (k.startsWith('details.')) { const dt = parseJ(r.details); return scalar(dt && dt[k.slice(8)]); } return scalar(r[k]); };
   const extraLabel = k => LABELS[k] || k.replace(/^details\./, '');
