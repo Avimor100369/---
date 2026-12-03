@@ -3368,7 +3368,53 @@ var WT_PNL = ['12', '48', '144', '288'];   // גדלי פנל עם עמודה מ
 var WT_Q = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 var WT_NOTE = 20;
 var wtApproved = rows => rows.filter(r => r.approval_status === 'approved');   // בטבלת העבודות – רק דיווחים שאושרו   // עמודות כמות
-function wtRow(r) {
+/* חישוב החיוב – מקור אחד לטבלת העבודות, לסיכום החודשי המקוצר, לגיליונות הקבלנים ולאקסל.
+   דיווח חדש (שנשלח עם details.raw) מחושב מהנתונים עצמם – לא תלוי בניסוח הכותרות.
+   דיווח ישן (בלי raw) מחושב כמו קודם מהטקסט. */
+function rawOf(r) { const dt = parseJ(r.details); const d = dt && dt.raw; return d && typeof d === 'object' && +d.v >= 2 ? d : null; }
+function wtRow(r) { const d = rawOf(r); if (d) { try { return wtRowRaw(r, d); } catch (e) { console.warn('raw', e); } } return wtRowText(r); }
+function wtRowRaw(r, d) {
+  const S = k => d[k] == null ? '' : String(d[k]).trim();
+  const wk = S('wk') === 'הפעלות' ? 'הפעלה בלבד' : S('wk'), sub = S('sub'), ks = S('ks');
+  const type = wk === 'תחזוקה' && sub ? 'תחזוקה – ' + sub : (wk === 'הקמות' || wk === 'לקוח עסקי') && ks ? wk + ' – ' + ks : wk;
+  const locs = [];
+  const loc = S('loc');
+  if (loc === 'אחר') locs.push('אחר: ' + S('locO'));
+  else if (loc) locs.push((loc + ' ' + S('locNum')).trim());
+  const cl = S('cl') || S('fcl');
+  if (cl === 'פנימי') locs.push(S('it') || 'פנימי');
+  else if (cl === 'חיצוני') {
+    const ext = S('ext') || S('fext'), pole = S('extNum') || S('fPole'), oth = S('extO') || S('fextO');
+    if (ext === 'עמוד') locs.push(('עמוד ' + pole).trim());
+    else if (ext === 'פילר') locs.push(('פילר ' + S('extPil')).trim());
+    else if (ext === 'פעמון') locs.push(('פעמון ' + S('extBell')).trim());
+    else if (ext === 'אחר') locs.push('אחר: ' + oth);
+    else if (ext) locs.push(ext);
+  }
+  let ct = S('ct'); ct = ({ 'קטן': 'התקנת קלוז׳ר קטן', 'בינוני': 'התקנת קלוז׳ר בינוני', 'גדול': 'התקנת קלוז׳ר גדול' })[ct] || ct;
+  // "כמות היתוכים בקלוז׳ר" קיימת רק בשלבי הקלוז׳ר (בארונית אותו מפתח fus הוא היתוכי ארונית – לא נספר כאן)
+  const isCl = ((wk === 'הקמות' || wk === 'לקוח עסקי') && ks === 'קלוז׳ר') || wk === 'ציר הזנה' || (wk === 'תחזוקה' && sub === 'העתקות');
+  const fus = isCl ? (Number(S('fus')) || 0) : 0;
+  let small = /קטן/.test(ct) ? 1 : 0, med = /בינוני/.test(ct) ? 1 : 0, big = /גדול/.test(ct) ? 1 : 0, open = ct === 'פתיחה סגירה' ? 1 : 0, fusion = 0;
+  if (wk === 'ציר הזנה') fusion += fus;
+  else if (open && fus > 12) fusion += fus - 12;   // פתיחה סגירה: רק מה שמעל 12
+  const num = v => { const m = /\d+/.exec(String(v == null ? '' : v)); return m ? +m[0] : 0; };
+  [...(Array.isArray(d.cls) ? d.cls : []), ...(Array.isArray(d.cls2) ? d.cls2 : [])].forEach(q => {
+    q = q || {}; open++;
+    const n = num(q.fus); if (n > 12) fusion += n - 12;
+    const i = String(q.i == null ? '' : q.i).trim(), no = String(q.n == null ? '' : q.n).trim();
+    if (i && no) locs.push(i + ' ' + no); else if (!i && no) locs.push('קלוז׳ר ' + no);
+  });
+  const acts = Array.isArray(d.acts) ? d.acts : [];
+  const cabWork = ks === 'ארונית' || wk === 'הפעלה בלבד' || (wk === 'תחזוקה' && acts.includes('תיקון בארונית'));
+  const cabIn = cabWork && cl === 'פנימי' ? 1 : 0, cabOut = cabWork && cl === 'חיצוני' ? 1 : 0;
+  let act = ['act', 'aCab', 'aSpl', 'aPig'].filter(k => d[k] === 'כולל הפעלה').length; if (wk === 'הפעלה בלבד' && !act) act = 1;
+  const pnl = S('pnlSize');
+  const notes = [S('notes'), pnl && !WT_PNL.includes(pnl) ? `פנל ${pnl} סיב` : '', S('ctFor') ? 'פתיחה סגירה עבור: ' + S('ctFor') : '', S('it') === 'PPC' && S('units') ? 'יח״ד: ' + S('units') : ''].filter(Boolean).join(' · ');
+  const z = n => n || '';
+  return [dmy(r.date), r.contractor_name || '', r.company || '', type, r.project || '', r.city || '', r.address || '', locs.filter(Boolean).join(' · '), z(small), z(med), z(big), z(open), z(fusion), z(cabIn), z(cabOut), z(act), ...WT_PNL.map(n => z(pnl === n ? 1 : 0)), notes];
+}
+function wtRowText(r) {
   const L = linesOf(r).map(l => [String(l[0] == null ? '' : l[0]).trim(), String(joinV(l[1]) == null ? '' : joinV(l[1])).trim()]);
   const get = re => { const h = L.find(l => re.test(l[0])); return h ? h[1] : ''; };
   const wk0 = get(/^סוג עבודה$/), wk = wk0 === 'הפעלות' ? 'הפעלה בלבד' : wk0, sub = get(/^סוג תחזוקה$/), ks = get(/^מה הוקם\??$/);
@@ -3377,7 +3423,7 @@ function wtRow(r) {
   const locs = [];
   const loc = get(/^גוב(,| או)/);
   if (loc === 'אחר') locs.push('אחר: ' + get(/^פירוט מיקום/));
-  else if (loc) locs.push((loc + ' ' + get(new RegExp('^מספר ' + loc + '$'))).trim());
+  else if (loc) locs.push((loc + ' ' + (get(new RegExp('^מספר ' + loc + '$')) || get(/^מספר קלוז׳ר \(הוט\)$/))).trim());   // ב-HOT הקמות הכותרת היא "מספר קלוז׳ר (הוט)"
   const cl = get(/^מיקום ארונית$/);
   if (cl === 'פנימי') locs.push(get(/^סוג מיקום$/) || 'פנימי');
   else if (cl === 'חיצוני') {
