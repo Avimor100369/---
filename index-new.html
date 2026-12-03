@@ -3477,7 +3477,9 @@ function renderMonthly() {
   const kp = (t, v, c) => `<div style="flex:1 1 130px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;text-align:center"><div style="color:var(--mut);font-size:12px">${t}</div><div style="font-size:24px;font-weight:800;color:${c || 'inherit'}">${v}</div></div>`;
   const tbl = (head, body) => `<div style="overflow-x:auto"><table class="work-table"><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
   const conBody = A.names.map(n => { const o = A.cons.get(n); return `<tr><td>${esc(n)}</td><td><b>${o.n}</b></td><td>${o.a}</td><td>${o.p}</td><td>${o.x}</td><td>${o.n ? Math.round(o.a / o.n * 100) : 0}%</td><td>${o.days.size}</td><td>${o.cities.size}</td></tr>`; }).join('');
-  const itemBody = A.items.map(([k, t]) => `<tr><td>${esc(k)}</td><td>${t.kind === 'sum' ? 'כמות' : 'מופעים'}</td>${A.names.map(n => `<td>${t.per.get(n) || ''}</td>`).join('')}<td><b>${[...t.per.values()].reduce((a, b) => a + b, 0)}</b></td></tr>`).join('');
+  let mHid = []; try { mHid = JSON.parse(localStorage.getItem('m_hidden_items') || '[]'); } catch (e) {}
+  const shownItems = A.items.filter(([k]) => !mHid.includes(k)), hidN = A.items.length - shownItems.length;
+  const itemBody = shownItems.map(([k, t]) => `<tr><td><button type="button" class="m-hide" data-k="${esc(k)}" title="הסתר סעיף זה מהמסך (לא משפיע על האקסל)" style="border:0;background:none;color:var(--mut);cursor:pointer;padding:0 0 0 6px;font-size:13px">✕</button>${esc(k)}</td><td>${t.kind === 'sum' ? 'כמות' : 'מופעים'}</td>${A.names.map(n => `<td>${t.per.get(n) || ''}</td>`).join('')}<td><b>${[...t.per.values()].reduce((a, b) => a + b, 0)}</b></td></tr>`).join('');
   $('#list').innerHTML = `
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
       <select id="m-mo">${months.map(k => `<option value="${k}"${k === mSel.month ? ' selected' : ''}>${esc(monthLabelOf(k))}</option>`).join('')}</select>
@@ -3489,12 +3491,14 @@ function renderMonthly() {
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${kp('דיווחים', A.rows.length)}${kp('אושרו', nA, 'var(--ok,#16a34a)')}${kp('ממתינים', A.rows.length - nA - nX, 'var(--warn,#d97706)')}${kp('לא אושרו', nX, 'var(--bad,#dc2626)')}${kp('קבלנים', A.names.length)}</div>
     ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>📋 טבלת עבודות – ${esc(monthLabelOf(mSel.month))}</b><small style="color:var(--mut)">רק דיווחים שאושרו · שורה לכל דיווח · גלילה לצדדים</small></div>${wtHtml(A.rows)}</div>
     <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>👷 סיכום לפי קבלן – ${esc(monthLabelOf(mSel.month))}</b>${tbl(['קבלן', 'דיווחים', 'אושרו', 'ממתינים', 'לא אושרו', '% אישור', 'ימי פעילות', 'ערים'], conBody)}</div>
-    ${A.items.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><b>🧮 כמויות לפי סעיף וקבלן</b>${tbl(['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], itemBody)}</div>` : ''}
+    ${A.items.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b>🧮 כמויות לפי סעיף וקבלן</b>${hidN ? `<button type="button" class="btn sm" id="m-showall">הצג הכל (${hidN} מוסתרים)</button>` : '<small style="color:var(--mut)">✕ ליד סעיף מסתיר אותו מהמסך בלבד</small>'}</div>${tbl(['סעיף עבודה', 'סוג', ...A.names, 'סה״כ'], itemBody)}</div>` : ''}
     <small style="color:var(--mut)">האקסל כולל: טבלת עבודות · סיכום חודשי · כמויות לפי קבלן · פעילות יומית · גיליון נפרד לכל קבלן · פירוט מלא של כל הדיווחים. הסכומים באקסל הם נוסחאות חיות.</small>` : '<div class="err">אין דיווחים בחודש ובמסנן שנבחרו.</div>'}`;
   $('#m-mo').onchange = e => { mSel.month = e.target.value; renderMonthly(); };
   $('#m-sc').onchange = e => { mSel.scope = e.target.value; renderMonthly(); };
   $('#m-x').onclick = exportMonthlyXlsx;
   $('#m-wt').onclick = exportWorkTableXlsx;
+  document.querySelectorAll('.m-hide').forEach(b => b.onclick = () => { if (!mHid.includes(b.dataset.k)) mHid.push(b.dataset.k); try { localStorage.setItem('m_hidden_items', JSON.stringify(mHid)); } catch (e) {} renderMonthly(); });
+  if ($('#m-showall')) $('#m-showall').onclick = () => { try { localStorage.removeItem('m_hidden_items'); } catch (e) {} renderMonthly(); };
   if ($('#m-dir')) $('#m-dir').onclick = () => exportExcelMonthly(true);
 }
 
