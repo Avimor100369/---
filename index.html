@@ -1432,10 +1432,36 @@ function unitOf(r, p) {
   for (const [k, v] of linesOf(r)) if (UNIT_NUM_RE.test(String(k))) add(String(k), joinV(v));
   return found.length ? { text: found.map(f => `${f.kind} ${f.num}`).join(' · ') } : null;
 }
+/* שם תמונה לחיפוש: קטגוריה + מספר קלוז׳ר (בתמונות קלוז׳ר) / ארונית (בתמונות ארונית) + גוב/עמוד */
+const PH_CL_RE = /קלוז׳ר|קלוזר|מגש היתוכים|סל איסוף|כבלים בקלוז|עמוד\/גוב סגור|UNIGAEA/;
+function phIds(r) {
+  if (r && r._saved) return { cl: [], cab: [], cabWork: false };
+  const L = linesOf(r), cl = [], cab = [];
+  const push = (a, v) => { v = String(v == null ? '' : v).trim(); if (v && v !== '—' && !a.includes(v)) a.push(v); };
+  let cabWork = /הפעלה בלבד/.test(String(r.work_type || ''));
+  L.forEach(([k, v]) => {
+    k = String(k || '').trim(); const s = joinV(v);
+    if (/^מספר קלוז׳ר/.test(k)) push(cl, s);
+    else if (/^קלוז׳ר \d+$/.test(k)) { const m = /מספר קלוז׳ר:\s*([^·]+)/.exec(s); if (m) push(cl, m[1]); }
+    else if (/^מספר ארונית/.test(k)) { push(cab, s); cabWork = true; }
+    else if (/^ארונית \d+$/.test(k)) { const m = /מספר ארונית:\s*([^·]+)/.exec(s); if (m) push(cab, m[1]); cabWork = true; }
+    else if (/^מיקום ארונית$/.test(k) || (/^(מה הוקם\?|סוג עבודה)$/.test(k) && /ארונית|הפעלה בלבד/.test(s))) cabWork = true;
+  });
+  return { cl, cab, cabWork };
+}
 function photoName(r, p) {
   const base = (p && p.category) || 'תיעוד כללי';
-  const u = unitOf(r, p);
-  return u ? `${base} · ${u.text}` : base;
+  const u = unitOf(r, p), parts = [base];
+  try {
+    const id = phIds(r);
+    if (PH_CL_RE.test(base)) { if (id.cl.length) parts.push((id.cl.length > 1 ? 'קלוז׳רים ' : 'קלוז׳ר ') + id.cl.join(', ')); }
+    else if (id.cabWork || id.cab.length) {
+      if (id.cab.length) parts.push('ארונית ' + id.cab.join(', '));
+      if (!u && (r.company !== 'HOT' || !id.cab.length) && r.address) parts.push(String(r.address).trim());   // IBC/RIMON: מיקום הארונית – כתובת כשאין מספר עמוד
+    }
+  } catch (e) {}
+  if (u) parts.push(u.text);
+  return parts.join(' · ');
 }
 function linesOf(r) { const dt = parseJ(r.details); return dt && Array.isArray(dt.lines) ? dt.lines.filter(Array.isArray) : []; }
 function photosOf(r) { const p = parseJ(r.photos); return Array.isArray(p) ? p.filter(x => x && x.url) : []; }
