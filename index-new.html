@@ -1211,6 +1211,57 @@ async function needLibs() {
 }
 addEventListener('load', () => setTimeout(() => loadLibs().catch(() => {}), 2000));
 
+/* ===== קישורים זמניים לתמונות =====
+   כל תמונה מוצגת דרך קישור חתום שתקף לזמן מוגבל. עובד גם כשתיקיית התמונות ציבורית,
+   ולכן אפשר להפוך אותה לפרטית בלי לשבור את האתר. אם החתימה נכשלת – משתמשים בקישור הרגיל. */
+const SIGN_TTL = 3600, SIGN_TTL_SHARE = 7 * 24 * 3600;
+const signCache = new Map();   // קישור מקורי -> { u: קישור חתום, exp }
+function pubPath(u) {
+  const m = /\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/([^?#]+)/.exec(String(u || ''));
+  if (!m || m[1] !== BUCKET) return null;
+  try { return decodeURIComponent(m[2]); } catch (e) { return m[2]; }
+}
+function su(u) { const c = signCache.get(u); return c && c.exp > Date.now() + 30000 ? c.u : u; }
+async function signUrls(urls, ttl = SIGN_TTL) {
+  const now = Date.now();
+  const need = [...new Set((urls || []).filter(Boolean))].filter(u => { const c = signCache.get(u); return pubPath(u) && !(c && c.exp > now + 120000); });
+  for (let i = 0; i < need.length; i += 200) {
+    const chunk = need.slice(i, i + 200);
+    try {
+      const r = await api(`${SB}/storage/v1/object/sign/${BUCKET}`, { method: 'POST', body: JSON.stringify({ expiresIn: ttl, paths: chunk.map(pubPath) }) });
+      const arr = r.ok ? await r.json() : [];
+      chunk.forEach((u, k) => {
+        const it = Array.isArray(arr) ? arr[k] : null, rel = it && (it.signedURL || it.signedUrl);
+        // נכשל (למשל אין עדיין הרשאה) – נשארים עם הקישור הרגיל, ולא מנסים שוב בכל רגע
+        signCache.set(u, rel ? { u: (/^https?:/.test(rel) ? rel : SB + '/storage/v1' + rel), exp: now + ttl * 1000 } : { u, exp: now + 5 * 60000 });
+      });
+    } catch (e) { chunk.forEach(u => signCache.set(u, { u, exp: now + 60000 })); }
+  }
+}
+// קישור לשיתוף (7 ימים) – בלי לדרוס את הקישור הקצר שבתצוגה
+async function signOne(u, ttl) {
+  if (!pubPath(u)) return u;
+  if (!ttl) { await signUrls([u]); return su(u); }
+  const keep = signCache.get(u); signCache.delete(u);
+  await signUrls([u], ttl);
+  const got = su(u);
+  if (keep) signCache.set(u, keep);
+  return got;
+}
+// תמונות שמוצגות בדף (גלריה / חלון דיווח): מוחלפות לקישור חתום ברגע שהן מופיעות
+const hydrateImgs = (() => {
+  let t = null;
+  const run = async () => {
+    t = null;
+    const imgs = [...document.querySelectorAll('img[data-pub]')];
+    if (!imgs.length) return;
+    await signUrls(imgs.map(i => i.dataset.pub));
+    imgs.forEach(i => { const v = su(i.dataset.pub); if (i.getAttribute('src') !== v) i.src = v; });
+  };
+  return () => { if (!t) t = setTimeout(run, 30); };
+})();
+try { new MutationObserver(m => { if (m.some(x => x.addedNodes.length)) hydrateImgs(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+
 async function api(url, opts = {}, retry = true) {
   const r = await fetch(url, {
     ...opts,
@@ -1538,13 +1589,15 @@ function openLightbox(url, title = 'תמונת דיווח') {
   currentLbUrl = url;
   currentLbTitle = title;
   $('#lb-cap').textContent = title;
-  $('#lb-img').src = url;
+  $('#lb-img').src = su(url);
   $('#lightbox').classList.add('open');
+  signUrls([url]).then(() => { if (currentLbUrl === url) $('#lb-img').src = su(url); });
 }
 $('#lb-close').onclick = () => $('#lightbox').classList.remove('open');
 $('#lightbox').onclick = e => { if (e.target.id === 'lightbox') $('#lightbox').classList.remove('open'); };
 
 async function sharePhoto(url, title = 'תיעוד עבודה') {
+  url = await signOne(url, SIGN_TTL_SHARE);
   try {
     if (navigator.share) {
       try {
@@ -1565,13 +1618,16 @@ async function sharePhoto(url, title = 'תיעוד עבודה') {
   copyPhotoLink(url);
 }
 
-function copyPhotoLink(url) {
-  navigator.clipboard.writeText(url).then(() => showToast('הקישור לתמונה הועתק! ניתן להדביק בוואטסאפ או במייל')).catch(() => {
+async function copyPhotoLink(url) {
+  const signed = await signOne(url, SIGN_TTL_SHARE), temp = signed !== url;
+  url = signed;
+  navigator.clipboard.writeText(url).then(() => showToast(temp ? 'הקישור הועתק – תקף ל-7 ימים' : 'הקישור לתמונה הועתק! ניתן להדביק בוואטסאפ או במייל')).catch(() => {
     prompt('העתק את הקישור לתמונה:', url);
   });
 }
 
 async function downloadPhoto(url, filename = 'photo.jpg') {
+  url = await signOne(url);
   try {
     const r = await fetch(url);
     const b = await r.blob();
@@ -1622,9 +1678,10 @@ async function downloadFilteredZip(rows) {
   try {
     const zip = new JSZip();
     let okCount = 0;
+    await signUrls(items.map(i => i.url));
     for (const item of items) {
       try {
-        const res = await fetch(item.url);
+        const res = await fetch(su(item.url));
         if (!res.ok) continue;
         const blob = await res.blob();
         const ext = (blob.type && blob.type.includes('png')) ? 'png' : 'jpg';
@@ -2399,7 +2456,7 @@ function metaKeysOf(r) {
 var pdfTdStyle = 'direction:ltr;text-align:right;unicode-bidi:plaintext';
 var pdfTd = (k, v) => (k === 'date' || k === 'created_at' || k === 'updated_at') && v ? `<td style="${pdfTdStyle}">${k === 'date' ? esc(dmy(v)) : esc(fdt(new Date(v)))}</td>` : `<td>${fmt(k, v)}</td>`;
 var pdfTdV = v => /^\s*\d{4}-\d{2}-\d{2}\s*$/.test(String(Array.isArray(v) ? v.join(', ') : v)) ? `<td style="${pdfTdStyle}">${esc(valFmt(v))}</td>` : `<td>${esc(valFmt(v))}</td>`;
-function buildReportSheet(r, items, srcOf = u => u) {
+function buildReportSheet(r, items, srcOf = u => su(u)) {
   const keys = metaKeysOf(r), lines = linesOf(r), gps = gpsOf(r);
   return `
       <div class="p first">
@@ -2430,10 +2487,11 @@ async function buildPdfBlob(r) {
     const libs = loadPdfLibs();
     let items = (Array.isArray(parseJ(r.photos)) ? parseJ(r.photos) : []).filter(x => x && x.url).map(x => ({ cat: photoName(r, x), url: x.url }));
     if (!items.length) { const nm = await listPhotos(id); items = nm.map(n => ({ cat: '', url: photoUrl(id, n) })); }
+    await signUrls(items.map(i => i.url));
     const urlMap = {};
     await Promise.all([libs, ...items.map(async i => {
       try {
-        const blob = await (await fetch(i.url)).blob();
+        const blob = await (await fetch(su(i.url))).blob();
         urlMap[i.url] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
       } catch (e) { /* נשאר קישור */ }
     })]);
@@ -2729,7 +2787,7 @@ function renderHubPhotoCard(i) {
   const safeTitle = `${i.company} | ${i.project} - ${i.label || i.category}`;
   return `
     <div class="photo-card">
-      <img loading="lazy" src="${esc(i.url)}" onclick="openLightbox('${esc(i.url)}', '${esc(safeTitle)}')">
+      <img loading="lazy" data-pub="${esc(i.url)}" src="${esc(su(i.url))}" onclick="openLightbox('${esc(i.url)}', '${esc(safeTitle)}')">
       <div class="hub-photo-meta" title="${esc(safeTitle)} | ${esc(i.contractor)} (${esc(i.date)})">
         <b>${esc(i.label || i.category)}</b> · ${esc(i.date)}
       </div>
@@ -3793,6 +3851,7 @@ async function openDetail(id) {
   let items = (Array.isArray(parseJ(r.photos)) ? parseJ(r.photos) : []).filter(x => x && x.url).map(x => ({ cat: photoName(r, x), url: x.url }));
   const names = await listPhotos(id);
   if (!items.length) items = names.map(n => ({ cat: '', url: photoUrl(id, n) }));
+  await signUrls(items.map(i => i.url));
 
   const groups = new Map();
   items.forEach(i => {
@@ -3810,7 +3869,7 @@ async function openDetail(id) {
     <div class="photos-grid">
       ${arr.map(i => `
         <div class="photo-card">
-          <img loading="lazy" src="${esc(i.url)}" onclick="openLightbox('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')">
+          <img loading="lazy" data-pub="${esc(i.url)}" src="${esc(su(i.url))}" onclick="openLightbox('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')">
           <div class="photo-actions">
             <button onclick="openLightbox('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')" title="הגדל תמונה">🔍 הגדל</button>
             <button onclick="sharePhoto('${esc(i.url)}', '${esc(r.project || 'דיווח')} - ${esc(cat)}')" title="שלח בוואטסאפ / שתף">📤 שלח</button>
@@ -3821,7 +3880,7 @@ async function openDetail(id) {
     </div>
   `).join('') : '<div class="empty" style="padding:20px">לא צורפו תמונות לדיווח זה</div>';
 
-  const buildSheet = (srcOf = u => u) => `
+  const buildSheet = (srcOf = u => su(u)) => `
       <div class="p first">
         <div class="pdf-banner">
           <div style="font-size:12px;opacity:0.85;margin-bottom:4px">פורטל ניהול ובקרת שטח • דוח ביצוע רשמי</div>
