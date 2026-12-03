@@ -12,8 +12,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 :root {
   --bg: #f1f5f9;
@@ -1193,6 +1191,23 @@ async function auth(path, body) {
   return { access_token: j.access_token, refresh_token: j.refresh_token, email: j.user && j.user.email, factors: fac };
 }
 
+/* ספריות אקסל/ZIP נטענות ברקע אחרי שהאתר עלה (ולא בזמן הפתיחה), וממתינים להן רק בייצוא */
+const _libP = {};
+function loadScript(src) {
+  if (!_libP[src]) _libP[src] = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.async = true;
+    s.onload = res; s.onerror = () => { delete _libP[src]; s.remove(); rej(new Error('load ' + src)); };
+    document.head.appendChild(s);
+  });
+  return _libP[src];
+}
+function loadLibs() { return Promise.all([loadScript('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'), loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js')]); }
+async function needLibs() {
+  try { await loadLibs(); return true; }
+  catch (e) { showToast('לא ניתן לטעון את ספריית הייצוא – בדוק חיבור לאינטרנט ונסה שוב'); return false; }
+}
+addEventListener('load', () => setTimeout(() => loadLibs().catch(() => {}), 2000));
+
 async function api(url, opts = {}, retry = true) {
   const r = await fetch(url, {
     ...opts,
@@ -1319,7 +1334,7 @@ ${esc(SQL_HINT)}</div>`);
   await loadExtraCities();
   lastRefresh = Date.now();
   renderShell();
-  if (canApprove()) startLocSync();
+  if (canApprove()) setTimeout(startLocSync, 6000);
   setTimeout(askName, 600);
   setTimeout(preloadPdfLibs, 1500);   // טעינה מראש – שמירת PDF נפתחת מהר
 }
@@ -1545,10 +1560,7 @@ $('#lb-dl').onclick = () => downloadPhoto(currentLbUrl, `${currentLbTitle.replac
 
 /* Download All Filtered Photos as Structured ZIP Folders */
 async function downloadFilteredZip(rows) {
-  if (typeof JSZip === 'undefined') {
-    showToast('ספריית ה-ZIP עדיין נטענת, נסה שוב בעוד רגע');
-    return;
-  }
+  if (!(await needLibs())) return;
   const items = [];
   rows.forEach(r => {
     photosOf(r).forEach((p, idx) => {
@@ -1815,7 +1827,7 @@ function renderShell(extra = '') {
   $('#tw').onclick = () => { view = 'list'; fStatus = fStatus === 'pending' ? '' : 'pending'; refresh(); };
   $('#tns').onclick = () => { view = 'list'; fSaved = fSaved === 'no' ? '' : 'no'; refresh(); };
   $('#tg').onclick = () => { view = 'gallery'; refresh(); };
-  $('#tm').onclick = () => { view = 'map'; refresh(); };
+  $('#tm').onclick = () => { view = 'map'; refresh(); if (canApprove()) startLocSync(); };
   $('#ta').onclick = () => { view = 'analytics'; refresh(); };
   if ($('#tu')) $('#tu').onclick = () => { admOpen = true; view = 'users'; refresh(); };
   if ($('#tmfa')) $('#tmfa').onclick = () => { admOpen = true; view = 'mfa'; refresh(); };
@@ -2166,6 +2178,7 @@ async function backupReports() {
   showToast('מכין גיבוי…');
   let all = [];
   try { const r = await api(`${SB}/rest/v1/reports?select=*&order=id.desc&limit=5000`); if (r.ok) all = await r.json(); else { showToast('הגיבוי נכשל'); return; } } catch (e) { showToast('הגיבוי נכשל'); return; }
+  if (!(await needLibs())) return;
   try {
     XLSX.writeFile(buildWorkbook(all, 'גיבוי כל הדיווחים', `${all.length} דיווחים · הופק ב-${new Date().toLocaleDateString('he-IL')}`), `גיבוי-דיווחים-${new Date().toISOString().slice(0, 10)}.xlsx`);
   } catch (e) { showToast('הגיבוי נכשל: ' + ((e && e.message) || e)); return; }
@@ -2461,7 +2474,7 @@ async function bulkPdf(ids) {
     try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'dash-pdf' }); }
     catch (e) { if (e && e.name === 'AbortError') return; dir = null; }
   }
-  if (!dir && typeof JSZip === 'undefined') { showToast('ספריית ה-ZIP עדיין נטענת, נסה שוב בעוד רגע'); return; }
+  if (!dir && !(await needLibs())) return;
   _pdfBusy = true;
   const zip = dir ? null : new JSZip(), used = new Set();
   let done = 0, failed = 0;
@@ -2510,7 +2523,8 @@ function updateSelBar() {
   $('#sbC').onclick = () => { sel.clear(); refresh(); };
   $('#sbP').onclick = () => bulkPdf([...sel]);
   $('#sbAll').onclick = () => { filtered().forEach(r => sel.add(r.report_id)); refresh(); };
-  $('#sbX').onclick = () => {
+  $('#sbX').onclick = async () => {
+    if (!(await needLibs())) return;
     const rows = reports.filter(r => sel.has(r.report_id));
     try { XLSX.writeFile(buildWorkbook(rows, 'דוח ביצוע עבודות', `נבחרו ${rows.length} דיווחים · הופק ב-${new Date().toLocaleDateString('he-IL')}`), `דוח-נבחרים-${today()}.xlsx`); showToast('הקובץ הורד'); }
     catch (e) { showToast('הייצוא נכשל: ' + ((e && e.message) || e)); }
@@ -2870,6 +2884,7 @@ async function savePlacesFolder(rows) {
       return;
     }
   } catch (e) { console.error(e); showToast('הכתיבה לתיקייה נכשלה – יורד קובץ ZIP'); }
+  if (!(await needLibs())) return;
   try {
     const zip = new JSZip();
     files.forEach(f => zip.folder('מיקומים').folder(f.dir).file(f.name, f.data));
@@ -2931,7 +2946,12 @@ async function delSavedLoc(id) {
   savedLocs = savedLocs.filter(x => x.report_id !== id);
   showToast('המיקום נמחק'); refresh();
 }
-function startLocSync() { (async () => { await loadSavedLocs(); await syncLocations(); if (view === 'places' || view === 'map') refresh(); })(); }
+/* סנכרון המיקומים רץ פעם אחת בכל כניסה, ברקע כמה שניות אחרי שהאתר עלה – כדי לא להאט את הפתיחה */
+let _locP = null;
+function startLocSync() {
+  if (!_locP) _locP = (async () => { await loadSavedLocs(); await syncLocations(); if (view === 'places' || view === 'map') refresh(); })().catch(() => { _locP = null; });
+  return _locP;
+}
 
 function renderPlaces(rows) {
   rows = placeRows(rows);
@@ -3371,8 +3391,8 @@ function wtSheet(rows, ML, scopeTxt, stamp) {
   const tot = WT_HEAD.map((h, c) => c === 0 ? 'סה״כ' : c === 1 ? { v: data.length + ' דיווחים', f: undefined } : WT_Q.includes(c) ? { v: data.reduce((a, r) => a + (+r[c] || 0), 0), f: data.length ? `SUM(${col(c)}5:${col(c)}${L})` : undefined } : '');
   return mSheet(`טבלת עבודות – ${ML}`, `${data.length} דיווחים · ${scopeTxt} · ${stamp}`, WT_HEAD, data, [12, 18, 11, 20, 22, 14, 24, 24, 10, 10, 10, 11, 11, 11, 11, 9, 9, 9, 10, 10, 44], { numCols: WT_Q, total: tot });
 }
-function exportWorkTableXlsx() {
-  if (typeof XLSX === 'undefined') { showToast('ספריית האקסל עדיין נטענת, נסה שוב בעוד רגע'); return; }
+async function exportWorkTableXlsx() {
+  if (!(await needLibs())) return;
   const A = mAgg(mSel.month, 'approved');
   if (!A.rows.length) { showToast('אין דיווחים מאושרים בחודש הזה'); return; }
   try {
@@ -3436,8 +3456,8 @@ function buildMonthlyWorkbook(month, scope) {
   if (A.rows.length) { try { const full = buildWorkbook([...A.rows].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))), `פירוט דיווחים – ${ML}`, `${scopeTxt} · ${stamp}`); XLSX.utils.book_append_sheet(wb, full.Sheets['דיווחים'], 'פירוט דיווחים'); } catch (e) { console.error(e); } }
   return wb;
 }
-function exportMonthlyXlsx() {
-  if (typeof XLSX === 'undefined') { showToast('ספריית האקסל עדיין נטענת, נסה שוב בעוד רגע'); return; }
+async function exportMonthlyXlsx() {
+  if (!(await needLibs())) return;
   const A = mAgg(mSel.month, mSel.scope);
   if (!A.rows.length) { showToast('אין דיווחים בחודש הזה'); return; }
   try { XLSX.writeFile(buildMonthlyWorkbook(mSel.month, mSel.scope), `${monthLabelOf(mSel.month)} – סיכום חודשי${mSel.scope === 'approved' ? ' (מאושרים)' : ''}.xlsx`); showToast('הסיכום החודשי הורד'); }
@@ -3471,10 +3491,10 @@ function renderMonthly() {
 }
 
 /* ייצוא לפי הסינון הנוכחי – הורדה רגילה */
-function exportExcelStyled() {
+async function exportExcelStyled() {
   const rows = filtered();
   if (!rows.length) { showToast('אין נתונים לייצוא בסינון הנוכחי'); return; }
-  if (typeof XLSX === 'undefined') { showToast('ספריית האקסל עדיין נטענת, נסה שוב בעוד רגע'); return; }
+  if (!(await needLibs())) return;
   try {
     XLSX.writeFile(buildWorkbook(rows, 'דוח ביצוע עבודות', `לפי הסינון הנוכחי · ${rows.length} דיווחים · הופק ב-${new Date().toLocaleDateString('he-IL')}`), `דוח-בקרה-${today()}.xlsx`);
     showToast('קובץ האקסל הורד בהצלחה!');
@@ -3495,9 +3515,9 @@ async function getBaseDir(pick) {
 async function writeFileTo(dir, name, data) { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); }
 
 async function exportExcelMonthly(pick) {
-  if (typeof XLSX === 'undefined') { showToast('ספריית האקסל עדיין נטענת, נסה שוב בעוד רגע'); return; }
   let dir = null;
   try { dir = await getBaseDir(pick); } catch (e) { if (e && e.name === 'AbortError') return; showToast('לא ניתן לגשת לתיקייה שנבחרה – הקובץ יורד כרגיל'); dir = null; }
+  if (!(await needLibs())) return;
   showToast('מכין את קובץ האקסל…');
   const now = new Date(), curKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const curName = `${monthLabelOf(curKey)}.xlsx`;
@@ -3752,6 +3772,7 @@ async function openDetail(id) {
       delBtn.disabled = true; delBtn.textContent = 'מוחק…';
       // קודם מוודאים שהמיקום שמור בנפרד, כדי שיישאר במפה גם אחרי מחיקת הדיווח
       const rr = reports.find(x => x.report_id === id);
+      if (rr) await startLocSync();            // אם הסנכרון הראשוני עוד לא רץ – מחכים לו, כדי שהמיקום בטוח יישמר
       const sr = rr ? await syncLocations([rr]) : { ok: true };
       if (sr && sr.ok === false && !confirm('לא ניתן היה לשמור את המיקום של הדיווח בטבלת המיקומים.\nאם תמחק, המיקום ייעלם. למחוק בכל זאת?')) { delBtn.disabled = false; disarm(); return; }
       const d = await api(`${SB}/rest/v1/reports?report_id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
@@ -3792,7 +3813,7 @@ document.addEventListener('visibilitychange', () => {
   else { touchSeen(); if (Date.now() - lastRefresh >= REFRESH_MS) softRefresh(); }
 });
 
-/* רענון נתונים אוטומטי כל 15 דקות (בלי לסגור חלונות פתוחים ובלי לאבד מקום) */
+/* רענון נתונים אוטומטי כל 5 דקות (בלי לסגור חלונות פתוחים ובלי לאבד מקום) */
 const REFRESH_MS = 5 * 60 * 1000;
 let lastRefresh = Date.now();
 async function softRefresh() {
@@ -3802,16 +3823,28 @@ async function softRefresh() {
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;             // באמצע הקלדה
   try {
+    /* בדיקה קלה קודם: האם נוסף/נמחק דיווח? אם לא – לא מורידים את כל הדיווחים (חוץ מפעם ב-15 דק', לשינויים כמו אישורים) */
+    let fp = null;
+    try {
+      const h = await api(`${SB}/rest/v1/reports?select=id&order=id.desc&limit=1`, { headers: { Prefer: 'count=exact' } });
+      if (h.ok) { const top = await h.json(); fp = (top[0] ? top[0].id : 0) + '/' + (h.headers.get('content-range') || ''); }
+    } catch (e) {}
+    if (fp && fp === _refFp && Date.now() - _lastFull < FULL_MS) { lastRefresh = Date.now(); return; }
     let r = await api(`${SB}/rest/v1/reports?select=*&order=id.desc&limit=2000`);
     if (r.status === 400) r = await api(`${SB}/rest/v1/reports?select=*&limit=2000`);
     if (!r.ok) return;
-    const rows = await r.json(), seenIds = new Map();
+    const txt = await r.text();
+    _refFp = fp; _lastFull = lastRefresh = Date.now();
+    if (txt === _refTxt) return;                                             // שום דבר לא השתנה – לא בונים את המסך מחדש
+    _refTxt = txt;
+    const rows = JSON.parse(txt), seenIds = new Map();
     rows.forEach(x => { if (!seenIds.has(x.report_id)) seenIds.set(x.report_id, x); });
     reports = [...seenIds.values()];
-    lastRefresh = Date.now();
     refresh();
   } catch (e) {}
 }
+const FULL_MS = 15 * 60 * 1000;
+let _refFp = null, _refTxt = null, _lastFull = 0;
 setInterval(() => { if (Date.now() - lastRefresh >= REFRESH_MS) softRefresh(); paintGreet(); }, 60000);
 setInterval(() => { if (document.visibilityState === 'visible') { checkMsgs(); updateReqBadge(true); } }, 120000);
 
