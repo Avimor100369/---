@@ -1056,6 +1056,9 @@ header .btn { border-radius: 999px; padding: 8px 14px; }
 .filters select:focus, .filters input:focus { outline: none; box-shadow: 0 0 0 3px var(--pri-light); }
 .quick-dates .btn { border-radius: 999px; border: 1px solid transparent; background: rgba(37,99,235,.09) !important; color: #1d4ed8; font-weight: 700; box-shadow: none; padding: 7px 14px; }
 .quick-dates .btn:hover:not(:disabled) { background: rgba(37,99,235,.18) !important; }
+.view-chips { margin: 10px 0 0; flex-wrap: wrap; }
+.view-chips .btn.pri { background: #2563eb !important; color: #fff !important; }
+.view-chips .btn.pri .nbadge { background: #fff; color: #1d4ed8; }
 .quick-dates .btn.bad { background: rgba(225,29,72,.09) !important; color: #be123c; }
 .quick-dates .btn.bad:hover:not(:disabled) { background: rgba(225,29,72,.18) !important; color: #be123c; }
 :root[data-theme=dark] .quick-dates .btn { color: #93c5fd; } :root[data-theme=dark] .quick-dates .btn.bad { color: #fda4af; }
@@ -1835,8 +1838,8 @@ function renderShell(extra = '') {
         </h1>
       </div>
       <div class="greet" id="greet">${greetHtml()}</div>
-      ${session && session.email ? `<span class="user-badge">${esc(session.email)} <span class="role-pill">${esc(ROLE_LABELS[userRole] || userRole)}</span></span><span style="font-size:12px;font-weight:800;color:#fff;background:rgba(255,255,255,.2);padding:2px 10px;border-radius:999px;margin-inline-start:8px;white-space:nowrap">גרסה 26.11-ז · תאריכים LTR</span>` : ''}
-      <span class="themeseg"><button type="button" class="btn" id="thL" title="מצב בהיר" aria-label="מצב בהיר">${ic("sun")}</button><button type="button" class="btn" id="thD" title="מצב כהה" aria-label="מצב כהה">${ic("moon")}</button></span>
+      ${session && session.email ? `<span class="user-badge">${esc(session.email)} <span class="role-pill">${esc(ROLE_LABELS[userRole] || userRole)}</span></span><span style="font-size:12px;font-weight:800;color:#fff;background:rgba(255,255,255,.2);padding:2px 10px;border-radius:999px;margin-inline-start:8px;white-space:nowrap">גרסת ניסיון · מבנה חדש</span>` : ''}
+      <button type="button" class="btn" id="thT" title="החלפת מצב בהיר / כהה" aria-label="החלפת מצב בהיר / כהה"></button>
       <button class="btn" id="rf" title="סנכרון נתונים מהשרת">${ic("refresh")} רענון</button>
       <button class="btn bad" id="lo">${ic("logout")} יציאה</button>
     </header>
@@ -1844,25 +1847,21 @@ function renderShell(extra = '') {
       <div class="side-h">ניווט</div>
         <div class="tabs">
           <button class="btn" id="tt">${ic("check")} טיפול <span class="nbadge" id="ttn" style="display:none"></span></button>
-          <button class="btn" id="tl">${ic("list")} רשימת דיווחים</button>
-          <button class="btn" id="tw">${ic("clock")} ממתינים לאישור <span class="nbadge" id="twn"></span></button>
-          <button class="btn" id="tns">💾 טרם נשמרו בשרת <span class="nbadge" id="tnsn"></span></button>
-          <button class="btn" id="tmo">${ic("file")} סיכום חודשי</button>
+          <button class="btn" id="tl">${ic("list")} דיווחים</button>
           <button class="btn" id="tm">${ic("map")} מפה ומיקומים</button>
-          ${userRole === 'admin' ? `<button class="btn" id="tn">${ic("bell")} הודעות</button>` : ''}
-          <button class="btn" id="tg">${ic("image")} גלריית תמונות</button>
-          <button class="btn" id="ta">${ic("chart")} ניתוח וסטטיסטיקה</button>
-          ${true ? `<button class="btn" id="tgrp">${ic("wrench")} ניהול <span class="nbadge" id="tgn" style="display:none"></span> <span id="tgar" style="margin-inline-start:auto;font-size:11px">${admOpen ? '▲' : '▼'}</span></button>` : ''}
-          <button class="btn adm-sub" id="tmfa"${admOpen ? '' : ' hidden'}>🔐 אימות דו-שלבי</button>
-          ${userRole === 'admin' ? `<button class="btn adm-sub" id="tlog"${admOpen ? '' : ' hidden'}>📋 יומן פעולות</button><button class="btn adm-sub" id="tbin"${admOpen ? '' : ' hidden'}>🗑️ סל מחזור</button><button class="btn adm-sub" id="tbk"${admOpen ? '' : ' hidden'}>💾 גיבוי דיווחים (Excel)</button>` : ''}
-          ${userRole === 'admin' ? `<button class="btn adm-sub" id="ts"${admOpen ? '' : ' hidden'}>${ic("folder")} נפח אחסון</button>` : ''}
-          ${admPushOk() ? `<button class="btn adm-sub" id="tb"${admOpen ? '' : ' hidden'}>${admPushLabel()}</button>` : ''}
+          <button class="btn" id="tmo">${ic("file")} סיכום חודשי</button>
+          <button class="btn" id="tgrp">${ic("wrench")} ניהול <span class="nbadge" id="tgn" style="display:none"></span> <span id="tgar" style="margin-inline-start:auto;font-size:11px">${admOpen ? '▲' : '▼'}</span></button>
           ${userRole === 'admin' ? `<button class="btn adm-sub" id="tu"${admOpen ? '' : ' hidden'}>${ic("users")} משתמשים <span class="nbadge" id="tun" style="display:none"></span></button>` : ''}
+          ${userRole === 'admin' ? `<button class="btn adm-sub" id="tn"${admOpen ? '' : ' hidden'}>${ic("bell")} הודעות</button>` : ''}
+          ${admPushOk() ? `<button class="btn adm-sub" id="tb"${admOpen ? '' : ' hidden'}>${admPushLabel()}</button>` : ''}
+          <button class="btn adm-sub" id="ta"${admOpen ? '' : ' hidden'}>${ic("chart")} ניתוח וסטטיסטיקה</button>
+          ${userRole === 'admin' ? `<button class="btn adm-sub" id="ts"${admOpen ? '' : ' hidden'}>${ic("folder")} נפח אחסון</button>` : ''}
+          ${userRole === 'admin' ? `<button class="btn adm-sub" id="tlog"${admOpen ? '' : ' hidden'}>📋 יומן פעולות</button><button class="btn adm-sub" id="tbin"${admOpen ? '' : ' hidden'}>🗑️ סל מחזור</button><button class="btn adm-sub" id="tbk"${admOpen ? '' : ' hidden'}>💾 גיבוי דיווחים (Excel)</button>` : ''}
+          <button class="btn adm-sub" id="tmfa"${admOpen ? '' : ' hidden'}>🔐 אימות דו-שלבי</button>
         </div>
       <div class="side-h">ייצוא</div>
       <div class="side-ex">
         <button class="btn ok" id="e2" title="ייצוא לפי הסינון והחיפוש הנוכחיים. אקסל חודשי להתחשבנות נמצא במסך 'סיכום חודשי'">${ic("download")} ייצוא אקסל</button>
-        ${window.showDirectoryPicker ? `<button class="btn" id="e3" title="שמירת האקסל החודשי ישירות לתיקייה שתבחר">${ic("folder")} אקסל חודשי לתיקייה</button>` : ''}
       </div>
     </aside>
     <main>
@@ -1886,6 +1885,11 @@ function renderShell(extra = '') {
             <button type="button" class="btn sm bad" id="fx">✕ ניקוי</button>
           </div>
         </div>
+        <div class="quick-dates view-chips">
+          <button type="button" class="btn sm" id="tw">${ic("clock")} ממתינים לאישור <span class="nbadge" id="twn"></span></button>
+          <button type="button" class="btn sm" id="tns">💾 טרם נשמרו בשרת <span class="nbadge" id="tnsn"></span></button>
+          <button type="button" class="btn sm" id="tg">${ic("image")} תצוגת תמונות</button>
+        </div>
         <div class="chips" id="chips"></div>
       </div>
       <div class="bar-none"></div>
@@ -1895,10 +1899,9 @@ function renderShell(extra = '') {
   const setTheme = t => {
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem('dash_theme', t); } catch (e) {}
-    $('#thL').classList.toggle('on', t !== 'dark'); $('#thD').classList.toggle('on', t === 'dark');
+    $('#thT').innerHTML = t === 'dark' ? ic("sun") : ic("moon");
   };
-  $('#thL').onclick = () => setTheme('light');
-  $('#thD').onclick = () => setTheme('dark');
+  $('#thT').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   $('#rf').onclick = load;
   $('#lo').onclick = () => { saveSession(null); renderLogin(); };
@@ -1918,20 +1921,19 @@ function renderShell(extra = '') {
   $('#tns').onclick = () => { view = 'list'; fSaved = fSaved === 'no' ? '' : 'no'; refresh(); };
   $('#tg').onclick = () => { view = 'gallery'; refresh(); };
   $('#tm').onclick = () => { view = 'map'; refresh(); if (canApprove()) startLocSync(); };
-  $('#ta').onclick = () => { view = 'analytics'; refresh(); };
+  $('#ta').onclick = () => { admOpen = true; view = 'analytics'; refresh(); };
   if ($('#tu')) $('#tu').onclick = () => { admOpen = true; view = 'users'; refresh(); };
   if ($('#tmfa')) $('#tmfa').onclick = () => { admOpen = true; view = 'mfa'; refresh(); };
   if ($('#tlog')) $('#tlog').onclick = () => { admOpen = true; view = 'log'; refresh(); };
   if ($('#tbin')) $('#tbin').onclick = () => { admOpen = true; view = 'bin'; refresh(); };
   if ($('#tbk')) $('#tbk').onclick = () => backupReports();
-  if ($('#tn')) $('#tn').onclick = () => { view = 'msgs'; refresh(); };
+  if ($('#tn')) $('#tn').onclick = () => { admOpen = true; view = 'msgs'; refresh(); };
   if ($('#ts')) $('#ts').onclick = () => { admOpen = true; view = 'storage'; refresh(); };
   if ($('#tb')) $('#tb').onclick = enableAdminPush;
   if ($('#tt')) $('#tt').onclick = () => { view = 'todo'; refresh(); };
   if ($('#tmo')) $('#tmo').onclick = () => { view = 'monthly'; refresh(); };
   if ($('#tgrp')) $('#tgrp').onclick = () => { admOpen = !admOpen; document.querySelectorAll('.adm-sub').forEach(b => { b.hidden = !admOpen; }); const ar = document.getElementById('tgar'); if (ar) ar.textContent = admOpen ? '▲' : '▼'; };
   $('#e2').onclick = exportExcelStyled;
-  if ($('#e3')) $('#e3').onclick = () => exportExcelMonthly(true);
   refresh();
 }
 
@@ -1978,7 +1980,7 @@ function refresh() {
   if (twn) { twn.textContent = pendN; twn.style.display = pendN ? '' : 'none'; }
   $('#tw').classList.toggle('pri', view === 'list' && fStatus === 'pending');
   { const nsN = reports.filter(r => !isSaved(r)).length, tn = $('#tnsn'); if (tn) { tn.textContent = nsN; tn.style.display = nsN ? '' : 'none'; } $('#tns').classList.toggle('pri', view === 'list' && fSaved === 'no'); }
-  $('#tl').classList.toggle('pri', view === 'list' && fStatus !== 'pending' && fSaved !== 'no');
+  $('#tl').classList.toggle('pri', view === 'list');
   $('#tg').classList.toggle('pri', view === 'gallery');
   $('#tm').classList.toggle('pri', view === 'map' || view === 'places');
   $('#ta').classList.toggle('pri', view === 'analytics');
@@ -1990,7 +1992,7 @@ function refresh() {
   if ($('#tn')) $('#tn').classList.toggle('pri', view === 'msgs');
   if ($('#ts')) $('#ts').classList.toggle('pri', view === 'storage');
   if ($('#tmo')) $('#tmo').classList.toggle('pri', view === 'monthly');
-  if ($('#tgrp')) $('#tgrp').classList.toggle('pri', view === 'storage' || view === 'users' || view === 'mfa' || view === 'log' || view === 'bin');
+  if ($('#tgrp')) $('#tgrp').classList.toggle('pri', view === 'storage' || view === 'users' || view === 'mfa' || view === 'log' || view === 'bin' || view === 'msgs' || view === 'analytics');
   if ($('#tt')) { $('#tt').classList.toggle('pri', view === 'todo'); const _n = reports.filter(r => !r.approval_status).length, _e = $('#ttn'); if (_e) { _e.textContent = _n; _e.style.display = _n ? '' : 'none'; } }
 
   if (view !== 'map') {
@@ -3624,6 +3626,7 @@ function renderMonthly() {
       <select id="m-sc"><option value="all"${mSel.scope === 'all' ? ' selected' : ''}>כל הדיווחים</option><option value="approved"${mSel.scope === 'approved' ? ' selected' : ''}>רק דיווחים שאושרו</option></select>
       <button class="btn" id="m-wt" style="margin-inline-start:auto">⬇️ טבלת עבודות (אקסל)</button>
       <button class="btn pri" id="m-x">⬇️ הורד אקסל חודשי</button>
+      ${window.showDirectoryPicker ? `<button class="btn" id="m-dir" title="שמירת האקסל החודשי ישירות לתיקייה שתבחר">📁 אקסל חודשי לתיקייה</button>` : ''}
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${kp('דיווחים', A.rows.length)}${kp('אושרו', nA, 'var(--ok,#16a34a)')}${kp('ממתינים', A.rows.length - nA - nX, 'var(--warn,#d97706)')}${kp('לא אושרו', nX, 'var(--bad,#dc2626)')}${kp('קבלנים', A.names.length)}</div>
     ${A.rows.length ? `<div style="background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>📋 טבלת עבודות – ${esc(monthLabelOf(mSel.month))}</b><small style="color:var(--mut)">רק דיווחים שאושרו · שורה לכל דיווח · גלילה לצדדים</small></div>${wtHtml(A.rows)}</div>
@@ -3637,6 +3640,7 @@ function renderMonthly() {
   document.querySelectorAll('.m-hide').forEach(b => b.onclick = () => { if (!mHid.includes(b.dataset.k)) mHid.push(b.dataset.k); try { localStorage.setItem('m_hidden_items', JSON.stringify(mHid)); } catch (e) {} renderMonthly(); });
   if ($('#m-full')) $('#m-full').onclick = () => { try { localStorage.setItem('m_items_full', mFull ? '0' : '1'); } catch (e) {} renderMonthly(); };
   if ($('#m-showall')) $('#m-showall').onclick = () => { try { localStorage.removeItem('m_hidden_items'); } catch (e) {} renderMonthly(); };
+  if ($('#m-dir')) $('#m-dir').onclick = () => exportExcelMonthly(true);
 }
 
 /* ייצוא לפי הסינון הנוכחי – הורדה רגילה */
