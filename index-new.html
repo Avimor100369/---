@@ -3707,7 +3707,11 @@ async function openDetail(id) {
       <div class="lbl">${esc(LABELS[k] || k)}</div>
       <div class="val">${fmt(k, r[k])}</div>
     </div>
-  `).join('') + (gps ? `
+  `).join('') + ((rawOf(r) || {}).appv ? `
+    <div class="meta-box">
+      <div class="lbl">גרסת אפליקציה</div>
+      <div class="val" dir="ltr" style="text-align:right">${esc(rawOf(r).appv)}</div>
+    </div>` : '') + (gps ? `
     <div class="meta-box" style="border-color:${gpsUnver(r) ? 'var(--warn,#d97706)' : 'var(--ok)'};grid-column:1/-1">
       <div class="lbl">🧭 נ.צ – נקודת ציון (${esc(gpsSrcLbl(gps))})</div>
       <div class="val"><span class="nc-chip" style="font-size:15px">${esc(ncText(gps))}</span></div>
