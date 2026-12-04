@@ -17,6 +17,7 @@ vm.runInContext([
   ';this.api={steps,lines};'].join('\n'), A);
 // האתר: חישוב החיוב
 const D = {}; vm.createContext(D);
+vm.runInContext(fs.readFileSync(path.join(path.dirname(DASH), 'shared/rules.js'), 'utf8'), D);   // הקוד המשותף
 vm.runInContext([
   cut(dash, 'function parseJ(', lineEnd), cut(dash, 'function linesOf(', lineEnd),
   cut(dash, 'const joinV = ', lineEnd), cut(dash, 'var dmy = ', lineEnd),
